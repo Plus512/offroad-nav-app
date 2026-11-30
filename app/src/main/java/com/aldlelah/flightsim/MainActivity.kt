@@ -28,6 +28,9 @@ import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.sources.GeoJsonSource
 import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.sin
@@ -52,6 +55,10 @@ class MainActivity : AppCompatActivity() {
     private var searchResults: List<SearchPlace> = emptyList()
     private var autopilotDestinationName: String? = null
     private var isAnimatingTravel = false
+
+    private var userLocationSource: GeoJsonSource? = null
+    private var pendingLocationListener: android.location.LocationListener? = null
+    private var locationTimeoutRunnable: Runnable? = null
 
     private val requestLocationPermission = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
@@ -88,8 +95,28 @@ class MainActivity : AppCompatActivity() {
 
     private fun onMapReady(map: MapLibreMap) {
         maplibreMap = map
-        map.setStyle(Style.Builder().fromJson(MapStyleFactory.styleJson())) {
+        map.setStyle(Style.Builder().fromJson(MapStyleFactory.styleJson())) { style ->
             map.moveCamera(CameraUpdateFactory.newCameraPosition(controller.toCameraPosition()))
+
+            // A small "you are here" blue-dot marker, updated whenever we get a GPS fix.
+            val source = GeoJsonSource("user-location-src", "{\"type\":\"FeatureCollection\",\"features\":[]}")
+            style.addSource(source)
+            userLocationSource = source
+            style.addLayer(
+                CircleLayer("user-location-halo", "user-location-src").withProperties(
+                    PropertyFactory.circleRadius(14f),
+                    PropertyFactory.circleColor("#2A8CFF"),
+                    PropertyFactory.circleOpacity(0.25f)
+                )
+            )
+            style.addLayer(
+                CircleLayer("user-location-dot", "user-location-src").withProperties(
+                    PropertyFactory.circleRadius(7f),
+                    PropertyFactory.circleColor("#2A8CFF"),
+                    PropertyFactory.circleStrokeColor("#FFFFFF"),
+                    PropertyFactory.circleStrokeWidth(2f)
+                )
+            )
 
             // We drive the camera ourselves every tick; scroll/rotate/tilt gestures stay on so
             // hovering (speed = 0) still lets the user freely drag the map around and look
@@ -136,8 +163,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateHud() {
         txtAlt.text = String.format(Locale.US, "ALT %4.0fm", controller.altitudeM)
-        val kmh = controller.speedFrac * 234.0
-        txtSpd.text = String.format(Locale.US, "SPD %3.0f km/h", kmh)
+        val kmh = controller.lastEffectiveSpeedMps * 3.6
+        txtSpd.text = String.format(Locale.US, "SPD %3.0f", kmh)
         txtHoverHint.visibility = if (controller.speedFrac <= 0.001f && !controller.autopilotActive)
             View.VISIBLE else View.INVISIBLE
 
@@ -369,6 +396,15 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    private fun updateUserLocationDot(lat: Double, lon: Double) {
+        val json = String.format(
+            Locale.US,
+            "{\"type\":\"FeatureCollection\",\"features\":[{\"type\":\"Feature\",\"geometry\":{\"type\":\"Point\",\"coordinates\":[%f,%f]}}]}",
+            lon, lat
+        )
+        userLocationSource?.setGeoJson(json)
+    }
+
     private fun haversineKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
         val r = 6371.0
         val phi1 = Math.toRadians(lat1)
@@ -396,39 +432,63 @@ class MainActivity : AppCompatActivity() {
         txtStatus.visibility = View.VISIBLE
 
         val lm = getSystemService(LOCATION_SERVICE) as LocationManager
-        val provider = when {
-            lm.isProviderEnabled(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
-            lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
-            else -> null
-        }
-        if (provider == null) {
+        val providers = listOfNotNull(
+            LocationManager.GPS_PROVIDER.takeIf { lm.isProviderEnabled(it) },
+            LocationManager.NETWORK_PROVIDER.takeIf { lm.isProviderEnabled(it) }
+        )
+        if (providers.isEmpty()) {
             txtStatus.text = getString(R.string.location_denied)
             tickHandler.postDelayed({ txtStatus.visibility = View.GONE }, 2500)
             return
         }
 
+        // Cancel any still-pending request from a previous press before starting a new one.
+        pendingLocationListener?.let { lm.removeUpdates(it) }
+        locationTimeoutRunnable?.let { tickHandler.removeCallbacks(it) }
+
+        fun jumpTo(lat: Double, lon: Double) {
+            controller.instantTravelTo(lat, lon)
+            maplibreMap?.let { it.moveCamera(CameraUpdateFactory.newCameraPosition(controller.toCameraPosition())) }
+            updateUserLocationDot(lat, lon)
+        }
+
         try {
-            lm.getLastKnownLocation(provider)?.let { last ->
-                controller.instantTravelTo(last.latitude, last.longitude)
-                maplibreMap?.let { it.moveCamera(CameraUpdateFactory.newCameraPosition(controller.toCameraPosition())) }
+            // Jump to whichever cached fix is freshest right away, so the map responds instantly...
+            var best: android.location.Location? = null
+            for (p in providers) {
+                val loc = lm.getLastKnownLocation(p)
+                if (loc != null && (best == null || loc.time > best!!.time)) best = loc
             }
-            lm.requestSingleUpdate(provider, object : android.location.LocationListener {
+            best?.let { jumpTo(it.latitude, it.longitude) }
+
+            // ...then refine with a live fix from whichever provider (GPS or network) answers first.
+            val listener = object : android.location.LocationListener {
                 override fun onLocationChanged(loc: android.location.Location) {
-                    controller.instantTravelTo(loc.latitude, loc.longitude)
-                    maplibreMap?.let {
-                        it.moveCamera(CameraUpdateFactory.newCameraPosition(controller.toCameraPosition()))
-                    }
+                    lm.removeUpdates(this)
+                    pendingLocationListener = null
+                    locationTimeoutRunnable?.let { tickHandler.removeCallbacks(it) }
+                    jumpTo(loc.latitude, loc.longitude)
                     txtStatus.visibility = View.GONE
                 }
                 override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
                 override fun onProviderEnabled(provider: String) {}
                 override fun onProviderDisabled(provider: String) {}
-            }, Looper.getMainLooper())
+            }
+            pendingLocationListener = listener
+            for (p in providers) {
+                lm.requestLocationUpdates(p, 0L, 0f, listener, Looper.getMainLooper())
+            }
         } catch (_: SecurityException) {
             txtStatus.text = getString(R.string.location_denied)
         }
 
-        tickHandler.postDelayed({ txtStatus.visibility = View.GONE }, 4000)
+        val timeout = Runnable {
+            pendingLocationListener?.let { lm.removeUpdates(it) }
+            pendingLocationListener = null
+            txtStatus.visibility = View.GONE
+        }
+        locationTimeoutRunnable = timeout
+        tickHandler.postDelayed(timeout, 8000L)
     }
 
     // ---- MapView lifecycle forwarding ----
@@ -441,6 +501,9 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
         running = false
         tickHandler.removeCallbacksAndMessages(null)
+        pendingLocationListener?.let {
+            try { (getSystemService(LOCATION_SERVICE) as LocationManager).removeUpdates(it) } catch (_: Exception) {}
+        }
         mapView.onDestroy()
     }
     override fun onSaveInstanceState(outState: Bundle) {

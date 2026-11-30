@@ -67,6 +67,10 @@ class FlightController(
         altitudeM = CRUISE_ALTITUDE_M
     }
 
+    /** The actual ground speed (m/s) applied on the most recent [update] tick, manual or autopilot. */
+    var lastEffectiveSpeedMps: Double = 0.0
+        private set
+
     /** Advances the simulation by [dtSeconds]. Call at a steady tick (e.g. every 50ms). */
     fun update(dtSeconds: Double) {
         if (autopilotActive) {
@@ -82,10 +86,22 @@ class FlightController(
                 .coerceIn(MIN_ALTITUDE_M, MAX_ALTITUDE_M)
         }
         if (speedFrac > 0f) {
-            val speedMps = speedFrac * MAX_SPEED_MPS
+            val speedMps = speedFrac * MAX_SPEED_MPS * altitudeSpeedScale()
+            lastEffectiveSpeedMps = speedMps
             moveForward(speedMps * dtSeconds)
+        } else {
+            lastEffectiveSpeedMps = 0.0
         }
     }
+
+    /**
+     * At a higher altitude the map is more zoomed out (more ground is visible per screen), so
+     * the same real speed in m/s would visually look much slower. Scale speed with altitude
+     * (relative to the altitude the base speed was tuned for) so flying feels equally brisk at
+     * any altitude instead of crawling once you climb.
+     */
+    private fun altitudeSpeedScale(): Double =
+        (altitudeM / SPEED_REFERENCE_ALTITUDE_M).coerceIn(0.35, 8.0)
 
     private fun updateAutopilot(dtSeconds: Double) {
         val distRemaining = distanceMeters(lat, lon, autopilotTargetLat, autopilotTargetLon)
@@ -104,7 +120,8 @@ class FlightController(
         // Ease altitude toward cruise height.
         altitudeM += (CRUISE_ALTITUDE_M - altitudeM) * min(1.0, dtSeconds * 0.5)
 
-        val speedMps = AUTOPILOT_SPEED_MPS * min(1.0, distRemaining / 300.0 + 0.25)
+        val speedMps = AUTOPILOT_SPEED_MPS * altitudeSpeedScale() * min(1.0, distRemaining / 300.0 + 0.25)
+        lastEffectiveSpeedMps = speedMps
         moveForward(speedMps * dtSeconds)
     }
 
@@ -171,6 +188,9 @@ class FlightController(
         const val MAX_ALTITUDE_M = 8000.0
         const val CRUISE_ALTITUDE_M = 1200.0
         private const val ARRIVAL_RADIUS_M = 120.0
+        // The altitude the base speed constants were originally tuned to feel right at (the old
+        // 450m cruise altitude), used to scale speed so climbing doesn't make flight feel slower.
+        private const val SPEED_REFERENCE_ALTITUDE_M = 450.0
 
         private fun normalizeDeg(deg: Float): Float {
             var d = deg % 360f

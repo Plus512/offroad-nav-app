@@ -54,9 +54,11 @@
             android:layout_weight="1"
             android:layout_marginStart="14dp"
             android:gravity="start"
+            android:maxLines="1"
+            android:ellipsize="end"
             android:text="ALT --"
             android:textColor="@color/hud_text"
-            android:textSize="13sp"
+            android:textSize="12sp"
             android:fontFamily="monospace" />
 
         <TextView
@@ -65,9 +67,11 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:gravity="end"
+            android:maxLines="1"
+            android:ellipsize="end"
             android:text="SPD --"
             android:textColor="@color/hud_text"
-            android:textSize="13sp"
+            android:textSize="12sp"
             android:fontFamily="monospace" />
     </LinearLayout>
 
