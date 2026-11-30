@@ -10,6 +10,9 @@
     <string name="label_down">هبوط</string>
     <string name="label_up">صعود</string>
     <string name="label_hover">تحويم - دوران حر</string>
+    <string name="btn_cancel_autopilot">إلغاء</string>
+    <string name="btn_my_location">العودة لموقعي</string>
+    <string name="btn_exit">خروج</string>
     <string name="label_free_flight">طيران حر - تحكم آمن بدون تصادم</string>
 
     <string name="dialog_travel_title">كيف تريد الوصول؟</string>

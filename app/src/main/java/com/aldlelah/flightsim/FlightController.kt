@@ -16,7 +16,7 @@ import kotlin.math.sin
 class FlightController(
     startLat: Double,
     startLon: Double,
-    startAltitudeM: Double = 400.0,
+    startAltitudeM: Double = 1200.0,
     startBearingDeg: Float = 0f
 ) {
     var lat: Double = startLat
@@ -52,6 +52,12 @@ class FlightController(
 
     fun cancelAutopilot() {
         autopilotActive = false
+    }
+
+    /** Remaining straight-line distance to the current autopilot destination, or null if idle. */
+    fun distanceToAutopilotTargetMeters(): Double? {
+        if (!autopilotActive) return null
+        return distanceMeters(lat, lon, autopilotTargetLat, autopilotTargetLon)
     }
 
     fun instantTravelTo(targetLat: Double, targetLon: Double) {
@@ -114,14 +120,24 @@ class FlightController(
 
     /** Rough "feels right" mapping from altitude to a MapLibre zoom level. */
     fun zoomForAltitude(): Double {
-        val z = 21.0 - (ln(altitudeM / 30.0) / ln(2.0))
+        val z = 21.0 - (ln(altitudeM / 8.0) / ln(2.0))
+        return z.coerceIn(2.0, 20.5)
+    }
+
+    /** The zoom level that would correspond to an arbitrary altitude (used for camera animations). */
+    fun zoomForAltitudeValue(altitude: Double): Double {
+        val z = 21.0 - (ln(altitude / 8.0) / ln(2.0))
         return z.coerceIn(2.0, 20.5)
     }
 
     fun tiltDeg(): Double = if (speedFrac > 0.02f || autopilotActive) 58.0 else tiltBeforeHover
 
-    /** Camera tilt remembered from the last gesture-driven hover look, synced via [syncFrom]. */
-    var tiltBeforeHover: Double = 0.0
+    /**
+     * Camera tilt remembered from the last gesture-driven hover look, synced via [syncFrom].
+     * Starts angled (not a flat top-down view) so the app opens in a 3D perspective by default,
+     * matching the requested "Google Earth style" look; the user can still flatten it by dragging.
+     */
+    var tiltBeforeHover: Double = 55.0
         private set
 
     fun toCameraPosition(): CameraPosition = CameraPosition.Builder()
@@ -131,8 +147,16 @@ class FlightController(
         .tilt(tiltDeg())
         .build()
 
-    /** Keeps our model in sync while the user free-looks by dragging (hover mode). */
+    /**
+     * Keeps our model in sync while the user free-looks or pans by dragging (hover mode) —
+     * also pulls lat/lon from the camera target so a dragged/panned map position "sticks"
+     * instead of snapping back on the next tick.
+     */
     fun syncFrom(position: CameraPosition) {
+        position.target?.let {
+            lat = it.latitude
+            lon = it.longitude
+        }
         bearingDeg = normalizeDeg(position.bearing.toFloat())
         tiltBeforeHover = position.tilt
     }
@@ -144,8 +168,8 @@ class FlightController(
         private const val TURN_RATE_DEG_PER_SEC = 45.0
         private const val CLIMB_RATE_M_PER_SEC = 20.0
         private const val MIN_ALTITUDE_M = 40.0
-        private const val MAX_ALTITUDE_M = 4000.0
-        private const val CRUISE_ALTITUDE_M = 450.0
+        const val MAX_ALTITUDE_M = 8000.0
+        const val CRUISE_ALTITUDE_M = 1200.0
         private const val ARRIVAL_RADIUS_M = 120.0
 
         private fun normalizeDeg(deg: Float): Float {

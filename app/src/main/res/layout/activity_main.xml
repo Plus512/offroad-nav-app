@@ -27,7 +27,7 @@
             android:background="#DCFFFFFF" />
     </FrameLayout>
 
-    <!-- top bar -->
+    <!-- slim top bar: no title, just search + ALT/SPD, kept small so it doesn't block the view -->
     <LinearLayout
         android:id="@+id/topBar"
         android:layout_width="match_parent"
@@ -36,57 +36,108 @@
         android:background="@drawable/bg_panel"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:padding="10dp">
-
-        <View
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="@drawable/bg_logo_circle" />
-
-        <TextView
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginStart="10dp"
-            android:text="@string/app_name"
-            android:textColor="@color/hud_cyan"
-            android:textSize="17sp"
-            android:textStyle="bold"
-            android:gravity="start" />
+        android:padding="8dp">
 
         <ImageButton
             android:id="@+id/btnSearch"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:background="@drawable/bg_circle_button"
             android:src="@android:drawable/ic_menu_search"
             app:tint="@color/hud_cyan"
             android:contentDescription="@string/search_hint" />
+
+        <TextView
+            android:id="@+id/txtAlt"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="14dp"
+            android:gravity="start"
+            android:text="ALT --"
+            android:textColor="@color/hud_text"
+            android:textSize="13sp"
+            android:fontFamily="monospace" />
+
+        <TextView
+            android:id="@+id/txtSpd"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="end"
+            android:text="SPD --"
+            android:textColor="@color/hud_text"
+            android:textSize="13sp"
+            android:fontFamily="monospace" />
     </LinearLayout>
 
-    <TextView
-        android:id="@+id/txtAlt"
+    <!-- autopilot info + cancel, shown only while autopilot is flying us somewhere -->
+    <LinearLayout
+        android:id="@+id/autopilotBar"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_gravity="top|start"
-        android:layout_marginStart="24dp"
-        android:layout_marginTop="76dp"
-        android:text="ALT --"
-        android:textColor="@color/hud_text"
-        android:textSize="13sp"
-        android:fontFamily="monospace" />
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="68dp"
+        android:background="@drawable/bg_panel"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="14dp"
+        android:paddingEnd="6dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp"
+        android:visibility="gone">
 
-    <TextView
-        android:id="@+id/txtSpd"
+        <TextView
+            android:id="@+id/txtAutopilot"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="10dp"
+            android:textColor="@color/hud_amber"
+            android:textSize="12sp"
+            android:text="" />
+
+        <Button
+            android:id="@+id/btnCancelAutopilot"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:minWidth="0dp"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:background="@drawable/bg_circle_button"
+            android:text="@string/btn_cancel_autopilot"
+            android:textColor="@color/hud_amber"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <!-- right-side floating controls: return-to-my-location, and exit -->
+    <LinearLayout
+        android:id="@+id/rightControlsBar"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|end"
-        android:layout_marginEnd="24dp"
-        android:layout_marginTop="76dp"
-        android:text="SPD --"
-        android:textColor="@color/hud_text"
-        android:textSize="13sp"
-        android:fontFamily="monospace" />
+        android:layout_marginTop="68dp"
+        android:layout_marginEnd="12dp"
+        android:orientation="vertical">
+
+        <ImageButton
+            android:id="@+id/btnMyLocation"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="@drawable/bg_circle_button"
+            android:src="@android:drawable/ic_menu_mylocation"
+            app:tint="@color/hud_cyan"
+            android:contentDescription="@string/btn_my_location" />
+
+        <ImageButton
+            android:id="@+id/btnExit"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_circle_button"
+            android:src="@android:drawable/ic_menu_close_clear_cancel"
+            app:tint="@color/hud_amber"
+            android:contentDescription="@string/btn_exit" />
+    </LinearLayout>
 
     <TextView
         android:id="@+id/txtStatus"
