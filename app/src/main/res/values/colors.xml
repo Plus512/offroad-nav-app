@@ -1,29 +1,9 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="black">#FF000000</color>
-    <color name="white">#FFFFFFFF</color>
-    <color name="light_gray">#3f3f3f</color>
-    <color name="dark_gray">#2F2727</color>
-    <color name="light_black">#232222</color>
-    <color name="app_bg">#3f3f3f</color>
-    <color name="title_brown">#5B4630</color>             <!-- بني داكن -->
-    <color name="dark_neutral_gray">#4D4D4D</color>       <!-- رمادي داكن محايد -->
-    <color name="light_beige_bg">#F8F8F4</color>          <!-- بيج فاتح للخلفية -->
-    <color name="favorite_pink">#E75480</color>
-    <!-- 2026-11-26: استُبدلت الخلفية البيجية المسطحة والنص البني الباهت (الشكل "البدائي" الذي
-         اعترض عليه المستخدم) بنفس الطابع الصحراوي الداكن + الأخضر الزاهي المستخدم في شاشات
-         Compose الأخرى هذه الجلسة (راصد الشبكة، الفياض)، توحيدًا للتصميم عبر كل قوائم/حوارات
-         التطبيق دفعة واحدة كما طلب، بدل كل شاشة على حدة. -->
-    <color name="dialog_background">#F21F1A16</color>  <!-- صحراوي داكن شبه معتم -->
-    <color name="dialog_title_color">#FF39FF6A</color> <!-- أخضر زاهٍ -->
-    <color name="dialog_item_text">#FF39FF6A</color>   <!-- أخضر زاهٍ -->
-    <color name="dialog_negative_text">#FFDDA01E</color> <!-- ذهبي صحراوي لزر الإلغاء/الخروج -->
-
-    <!-- VIP Activation Screen -->
-    <color name="vip_green">#2E7D32</color>
-    <color name="vip_btn_black">#1A1A1A</color>
-    <color name="edit_gray">#BDBDBD</color>
-    <color name="input_bg_gray">#E0E0E0</color>
-    <color name="pending_text_gray">#757575</color>
-
+    <color name="hud_panel">#0A1218</color>
+    <color name="hud_cyan">#3AD6FF</color>
+    <color name="hud_cyan_soft">#803AD6FF</color>
+    <color name="hud_text">#E6F6FF</color>
+    <color name="hud_amber">#FFCC3C</color>
+    <color name="hud_button_fill">#16283C</color>
+    <color name="splash_bg">#0A1218</color>
 </resources>

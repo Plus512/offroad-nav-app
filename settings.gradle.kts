@@ -20,6 +20,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "navigationpro"
+rootProject.name = "aldlelah-flightsim"
 include(":app")
  

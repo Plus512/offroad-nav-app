@@ -1,34 +1,24 @@
 <resources>
-    <string name="app_name">قارمن البر</string>
-    <string name="app_bar_title">قارمن البر</string>
-    <string name="goto_tx">الذهاب الي :</string>
-    <string name="Long_tx">خط الطول</string>
-    <string name="lat_tx">خط العرض</string>
-    <string name="current_location_txt">الموقع الحالي :</string>
-    <string name="qibla_direction_tx">اتجاه القبلة</string>
-    <string name="horizontal_distance">المسافةالافقية</string>
-    <string name="hieght">الارتفاع</string>
-    <string name="hello_blank_fragment">Hello blank fragment</string>
-    <string name="distance_btn_two_locations">المسافة بين موقعين</string>
-    <string name="target_long">خط الطول\n</string>
-    <string name="target_lat">خط العرض</string>
+    <string name="app_name">الدليلة - محاكي الطيران</string>
 
-    <!-- VIP Activation Screen -->
-    <string name="vip_activation_title">ادخل رقم موبايلك</string>
-    <string name="vip_activation_submit">ارسال الرقم للمتابعة</string>
-    <string name="vip_activation_pending">في انتظار تفعيل الحساب للمتابعة!</string>
-    <string name="vip_activation_email">تواصل مع الادارة للتفعيل</string>
-    <string name="vip_activation_edit">تعديل الرقم</string>
-    <string name="vip_activation_promo_btn">أدخل الكود الترويجي</string>
-    <string name="vip_activation_sent">تم إرسال طلب التفعيل</string>
-    <string name="vip_activation_no_network">لا يوجد اتصال بالإنترنت</string>
-    <string name="vip_activation_error">تم رفض طلب التفعيل</string>
-    <string name="vip_activation_invalid_phone">ادخل رقم هاتف صحيح</string>
-    <string name="vip_activation_activated">تم تفعيل حسابك بنجاح!</string>
-    <string name="vip_country_code_prompt">اختر الكود</string>
-    <string name="vip_phone_hint">ادخل الرقم</string>
+    <string name="search_hint">ابحث عن مدينة أو مكان…</string>
+    <string name="label_direction">الاتجاه</string>
+    <string name="label_speed">السرعة</string>
+    <string name="label_altitude">الارتفاع</string>
+    <string name="label_left">يسار</string>
+    <string name="label_right">يمين</string>
+    <string name="label_down">هبوط</string>
+    <string name="label_up">صعود</string>
+    <string name="label_hover">تحويم - دوران حر</string>
+    <string name="label_free_flight">طيران حر - تحكم آمن بدون تصادم</string>
 
-    <!-- Empty State -->
-    <string name="empty_favorites">لا توجد مواقع مفضلة بعد</string>
-    <string name="empty_my_locations">لا توجد مواقع محفوظة بعد</string>
+    <string name="dialog_travel_title">كيف تريد الوصول؟</string>
+    <string name="dialog_travel_instant">انتقال فوري</string>
+    <string name="dialog_travel_autopilot">طيار آلي</string>
+    <string name="dialog_cancel">إلغاء</string>
+
+    <string name="locating_user">جاري تحديد موقعك…</string>
+    <string name="location_denied">تعذر الوصول لموقعك، سيبدأ التطبيق من موقع افتراضي</string>
+    <string name="search_no_results">لا توجد نتائج</string>
+    <string name="search_error">تعذر البحث، تحقق من الاتصال بالإنترنت</string>
 </resources>

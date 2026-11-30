@@ -1,0 +1,185 @@
+package com.aldlelah.flightsim
+
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.geometry.LatLng
+import kotlin.math.cos
+import kotlin.math.ln
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+
+/**
+ * Drives the "flight camera": a crash-free arcade model with no collision detection —
+ * only soft altitude limits. Speed/turn/altitude are driven by held buttons or a slider;
+ * position integrates forward along the current bearing every tick.
+ */
+class FlightController(
+    startLat: Double,
+    startLon: Double,
+    startAltitudeM: Double = 400.0,
+    startBearingDeg: Float = 0f
+) {
+    var lat: Double = startLat
+        private set
+    var lon: Double = startLon
+        private set
+    var bearingDeg: Float = startBearingDeg
+        private set
+    var altitudeM: Double = startAltitudeM
+        private set
+
+    /** 0f..1f, set directly from the speed slider. */
+    var speedFrac: Float = 0f
+
+    /** -1, 0 or +1 while a turn button is held. */
+    var turnInput: Int = 0
+
+    /** -1, 0 or +1 while an altitude button is held. */
+    var altInput: Int = 0
+
+    var autopilotActive: Boolean = false
+        private set
+    private var autopilotTargetLat = 0.0
+    private var autopilotTargetLon = 0.0
+    private var onAutopilotArrived: (() -> Unit)? = null
+
+    fun startAutopilot(targetLat: Double, targetLon: Double, onArrived: () -> Unit) {
+        autopilotTargetLat = targetLat
+        autopilotTargetLon = targetLon
+        onAutopilotArrived = onArrived
+        autopilotActive = true
+    }
+
+    fun cancelAutopilot() {
+        autopilotActive = false
+    }
+
+    fun instantTravelTo(targetLat: Double, targetLon: Double) {
+        autopilotActive = false
+        lat = targetLat
+        lon = targetLon
+        altitudeM = CRUISE_ALTITUDE_M
+    }
+
+    /** Advances the simulation by [dtSeconds]. Call at a steady tick (e.g. every 50ms). */
+    fun update(dtSeconds: Double) {
+        if (autopilotActive) {
+            updateAutopilot(dtSeconds)
+            return
+        }
+
+        if (turnInput != 0) {
+            bearingDeg = normalizeDeg((bearingDeg + TURN_RATE_DEG_PER_SEC * turnInput * dtSeconds).toFloat())
+        }
+        if (altInput != 0) {
+            altitudeM = (altitudeM + CLIMB_RATE_M_PER_SEC * altInput * dtSeconds)
+                .coerceIn(MIN_ALTITUDE_M, MAX_ALTITUDE_M)
+        }
+        if (speedFrac > 0f) {
+            val speedMps = speedFrac * MAX_SPEED_MPS
+            moveForward(speedMps * dtSeconds)
+        }
+    }
+
+    private fun updateAutopilot(dtSeconds: Double) {
+        val distRemaining = distanceMeters(lat, lon, autopilotTargetLat, autopilotTargetLon)
+        if (distRemaining < ARRIVAL_RADIUS_M) {
+            lat = autopilotTargetLat
+            lon = autopilotTargetLon
+            autopilotActive = false
+            onAutopilotArrived?.invoke()
+            onAutopilotArrived = null
+            return
+        }
+
+        val desiredBearing = bearingTo(lat, lon, autopilotTargetLat, autopilotTargetLon)
+        bearingDeg = turnToward(bearingDeg, desiredBearing, TURN_RATE_DEG_PER_SEC * 1.5 * dtSeconds)
+
+        // Ease altitude toward cruise height.
+        altitudeM += (CRUISE_ALTITUDE_M - altitudeM) * min(1.0, dtSeconds * 0.5)
+
+        val speedMps = AUTOPILOT_SPEED_MPS * min(1.0, distRemaining / 300.0 + 0.25)
+        moveForward(speedMps * dtSeconds)
+    }
+
+    private fun moveForward(distanceM: Double) {
+        if (distanceM <= 0.0) return
+        val bearingRad = Math.toRadians(bearingDeg.toDouble())
+        val dLat = (distanceM * cos(bearingRad)) / EARTH_RADIUS_M
+        val cosLat = cos(Math.toRadians(lat)).coerceAtLeast(0.01)
+        val dLon = (distanceM * sin(bearingRad)) / (EARTH_RADIUS_M * cosLat)
+        lat += Math.toDegrees(dLat)
+        lon += Math.toDegrees(dLon)
+    }
+
+    /** Rough "feels right" mapping from altitude to a MapLibre zoom level. */
+    fun zoomForAltitude(): Double {
+        val z = 21.0 - (ln(altitudeM / 30.0) / ln(2.0))
+        return z.coerceIn(2.0, 20.5)
+    }
+
+    fun tiltDeg(): Double = if (speedFrac > 0.02f || autopilotActive) 58.0 else tiltBeforeHover
+
+    /** Camera tilt remembered from the last gesture-driven hover look, synced via [syncFrom]. */
+    var tiltBeforeHover: Double = 0.0
+        private set
+
+    fun toCameraPosition(): CameraPosition = CameraPosition.Builder()
+        .target(LatLng(lat, lon))
+        .zoom(zoomForAltitude())
+        .bearing(bearingDeg.toDouble())
+        .tilt(tiltDeg())
+        .build()
+
+    /** Keeps our model in sync while the user free-looks by dragging (hover mode). */
+    fun syncFrom(position: CameraPosition) {
+        bearingDeg = normalizeDeg(position.bearing.toFloat())
+        tiltBeforeHover = position.tilt
+    }
+
+    companion object {
+        private const val EARTH_RADIUS_M = 6_371_000.0
+        private const val MAX_SPEED_MPS = 65.0          // ~234 km/h top arcade speed
+        private const val AUTOPILOT_SPEED_MPS = 110.0
+        private const val TURN_RATE_DEG_PER_SEC = 45.0
+        private const val CLIMB_RATE_M_PER_SEC = 20.0
+        private const val MIN_ALTITUDE_M = 40.0
+        private const val MAX_ALTITUDE_M = 4000.0
+        private const val CRUISE_ALTITUDE_M = 450.0
+        private const val ARRIVAL_RADIUS_M = 120.0
+
+        private fun normalizeDeg(deg: Float): Float {
+            var d = deg % 360f
+            if (d < 0f) d += 360f
+            return d
+        }
+
+        private fun turnToward(current: Float, target: Double, maxStep: Double): Float {
+            var diff = (target - current + 540.0) % 360.0 - 180.0
+            if (diff > maxStep) diff = maxStep
+            if (diff < -maxStep) diff = -maxStep
+            return normalizeDeg((current + diff).toFloat())
+        }
+
+        private fun bearingTo(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+            val phi1 = Math.toRadians(lat1)
+            val phi2 = Math.toRadians(lat2)
+            val dLambda = Math.toRadians(lon2 - lon1)
+            val y = sin(dLambda) * cos(phi2)
+            val x = cos(phi1) * sin(phi2) - sin(phi1) * cos(phi2) * cos(dLambda)
+            val deg = Math.toDegrees(Math.atan2(y, x))
+            return (deg + 360.0) % 360.0
+        }
+
+        private fun distanceMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+            val phi1 = Math.toRadians(lat1)
+            val phi2 = Math.toRadians(lat2)
+            val dPhi = Math.toRadians(lat2 - lat1)
+            val dLambda = Math.toRadians(lon2 - lon1)
+            val a = sin(dPhi / 2).let { it * it } +
+                cos(phi1) * cos(phi2) * sin(dLambda / 2).let { it * it }
+            val c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(max(0.0, 1 - a)))
+            return EARTH_RADIUS_M * c
+        }
+    }
+}
