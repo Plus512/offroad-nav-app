@@ -1,6 +1,5 @@
 package com.aldlelah.flightsim
 
-import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
@@ -30,38 +29,47 @@ class WeatherOverlayView @JvmOverloads constructor(
 
     private val cloudPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(110, 210, 230, 255)
-        strokeWidth = 3f
+        strokeCap = Paint.Cap.ROUND
     }
     private val fogPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val overcastPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    // Fixed per-drop randomness (seeded, so the pattern is stable frame to frame — only the
+    // fall position animates) so rain reads as natural droplets rather than a mechanical grid.
+    private data class Drop(val xFrac: Float, val rowOffset: Float, val lenScale: Float, val alpha: Int, val speed: Float)
+    private val drops: List<Drop> by lazy {
+        val rnd = java.util.Random(42)
+        List(90) {
+            Drop(
+                xFrac = rnd.nextFloat(),
+                rowOffset = rnd.nextFloat(),
+                lenScale = 0.6f + rnd.nextFloat() * 0.9f,
+                alpha = 70 + rnd.nextInt(90),
+                speed = 0.8f + rnd.nextFloat() * 0.6f
+            )
+        }
+    }
 
     init {
         // BlurMaskFilter (soft cloud puffs) only renders with a software layer.
         setLayerType(LAYER_TYPE_SOFTWARE, null)
     }
 
-    private var animator: ValueAnimator? = null
     private var phase = 0f
 
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 60_000L
-            repeatCount = ValueAnimator.INFINITE
-            addUpdateListener {
-                phase = it.animatedValue as Float
-                if (mode == Mode.WHITE_CLOUDS || mode == Mode.DARK_CLOUDS || mode == Mode.RAIN) {
-                    invalidate()
-                }
-            }
-            start()
-        }
-    }
-
-    override fun onDetachedFromWindow() {
-        super.onDetachedFromWindow()
-        animator?.cancel()
-        animator = null
+    /**
+     * Advances the drift purely from the aircraft's actual ground speed (called once per
+     * simulation tick from MainActivity) rather than a fixed wall-clock animation — so the
+     * clouds/rain only drift when you're actually moving, and drift faster the faster you
+     * fly, giving a sense of passing over/through them instead of a frozen watermark.
+     */
+    fun tick(speedMps: Double, dtSeconds: Double) {
+        if (mode != Mode.WHITE_CLOUDS && mode != Mode.DARK_CLOUDS && mode != Mode.RAIN) return
+        val ambientDrift = 0.006 // a little motion even while hovering, like real wind
+        val speedDrift = (speedMps * 0.0030).coerceAtMost(0.5)
+        phase += ((ambientDrift + speedDrift) * dtSeconds).toFloat()
+        if (phase > 1000f) phase %= 1f // keep the float from ever growing unbounded
+        invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -72,7 +80,7 @@ class WeatherOverlayView @JvmOverloads constructor(
             Mode.WHITE_CLOUDS -> drawClouds(canvas, dark = false)
             Mode.DARK_CLOUDS -> drawClouds(canvas, dark = true)
             Mode.RAIN -> {
-                drawClouds(canvas, dark = true)
+                drawOvercastCeiling(canvas)
                 drawRain(canvas)
             }
             Mode.FOG -> drawFog(canvas)
@@ -103,19 +111,33 @@ class WeatherOverlayView @JvmOverloads constructor(
         }
     }
 
+    /** A soft darkening wash across the upper part of the screen — an overcast sky ceiling,
+     *  instead of a few isolated cloud puffs that read as blurry blobs rather than cover. */
+    private fun drawOvercastCeiling(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        overcastPaint.shader = LinearGradient(
+            0f, 0f, 0f, h * 0.65f,
+            Color.argb(150, 60, 66, 76), Color.argb(0, 60, 66, 76),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, w, h, overcastPaint)
+    }
+
     private fun drawRain(canvas: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
-        val dropLen = h * 0.035f
-        val cols = 14
-        val rowsVisible = 10
-        for (c in 0 until cols) {
-            val x0 = (c + 0.5f) / cols * w
-            for (rIdx in 0 until rowsVisible) {
-                val yPhase = (phase * 6f + rIdx.toFloat() / rowsVisible + c * 0.07f) % 1f
-                val y = yPhase * (h + dropLen) - dropLen
-                canvas.drawLine(x0 - dropLen * 0.3f, y, x0, y + dropLen, rainPaint)
-            }
+        val baseLen = h * 0.05f
+        // Rain falls at a slight slant, like it's being blown rather than perfectly vertical.
+        val slantX = w * 0.02f
+        for (d in drops) {
+            val len = baseLen * d.lenScale
+            val yPhase = (phase * 5f * d.speed + d.rowOffset) % 1f
+            val y = yPhase * (h + len) - len
+            val x = d.xFrac * w
+            rainPaint.color = Color.argb(d.alpha, 215, 232, 255)
+            rainPaint.strokeWidth = 2.2f + d.lenScale * 1.3f
+            canvas.drawLine(x - slantX, y, x, y + len, rainPaint)
         }
     }
 

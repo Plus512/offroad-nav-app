@@ -5,6 +5,7 @@ import android.os.Looper
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
+import org.json.JSONObject
 import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
@@ -76,6 +77,50 @@ object NominatimClient {
                         }
                         val places = ranked.sortedBy { it.priority }.map { it.place }
                         mainHandler.post { onResult(places) }
+                    } catch (e: Exception) {
+                        mainHandler.post { onError(e.message ?: "parse error") }
+                    }
+                }
+            }
+        })
+    }
+
+    /**
+     * Reverse geocoding: given a tapped point with no known landmark nearby, at least resolve
+     * which town/city/region it's in, instead of leaving the user with bare coordinates.
+     * zoom=10 asks Nominatim for city/town-level detail rather than a precise street address,
+     * which fits a quick "what area is this" tap better than a full address.
+     */
+    fun reverseGeocode(lat: Double, lon: Double, onResult: (String?) -> Unit, onError: (String) -> Unit) {
+        val url = "https://nominatim.openstreetmap.org/reverse?format=json&zoom=10&addressdetails=1" +
+            "&lat=$lat&lon=$lon"
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", "AldlelahFlightSim/1.0 (contact: aldlelah app)")
+            .build()
+
+        client.newCall(request).enqueue(object : okhttp3.Callback {
+            override fun onFailure(call: okhttp3.Call, e: IOException) {
+                mainHandler.post { onError(e.message ?: "network error") }
+            }
+
+            override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                response.use { resp ->
+                    if (!resp.isSuccessful) {
+                        mainHandler.post { onError("HTTP ${resp.code}") }
+                        return
+                    }
+                    try {
+                        val body = resp.body?.string().orEmpty()
+                        val obj = JSONObject(body)
+                        val address = obj.optJSONObject("address")
+                        fun field(key: String): String? =
+                            address?.optString(key)?.takeIf { it.isNotBlank() }
+                        val name = field("city") ?: field("town") ?: field("village")
+                            ?: field("suburb") ?: field("county") ?: field("state")
+                            ?: obj.optString("display_name").split(",").firstOrNull()?.trim()
+                                ?.takeIf { it.isNotBlank() }
+                        mainHandler.post { onResult(name) }
                     } catch (e: Exception) {
                         mainHandler.post { onError(e.message ?: "parse error") }
                     }

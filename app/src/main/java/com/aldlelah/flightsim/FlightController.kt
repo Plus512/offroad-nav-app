@@ -62,9 +62,46 @@ class FlightController(
 
     fun instantTravelTo(targetLat: Double, targetLon: Double) {
         autopilotActive = false
+        orbitActive = false
         lat = targetLat
         lon = targetLon
         altitudeM = CRUISE_ALTITUDE_M
+        manualZoomOverride = null
+    }
+
+    // ---- "cinematic" mode: the camera orbits a fixed point instead of being flown manually,
+    // for filming/screenshotting a landmark from every angle without having to steer. ----
+    var orbitActive: Boolean = false
+        private set
+    private var orbitCenterLat = 0.0
+    private var orbitCenterLon = 0.0
+    private var orbitAngleDeg = 0.0
+
+    fun startOrbit(centerLat: Double, centerLon: Double) {
+        autopilotActive = false
+        orbitCenterLat = centerLat
+        orbitCenterLon = centerLon
+        // Start from whichever angle we're already roughly at, so the camera doesn't jump.
+        orbitAngleDeg = bearingTo(centerLat, centerLon, lat, lon)
+        orbitActive = true
+    }
+
+    fun cancelOrbit() {
+        orbitActive = false
+    }
+
+    private fun updateOrbit(dtSeconds: Double) {
+        orbitAngleDeg = (orbitAngleDeg + ORBIT_ANGULAR_SPEED_DEG_PER_SEC * dtSeconds) % 360.0
+        val rad = Math.toRadians(orbitAngleDeg)
+        val dLat = (ORBIT_RADIUS_M * cos(rad)) / EARTH_RADIUS_M
+        val cosLat = cos(Math.toRadians(orbitCenterLat)).coerceAtLeast(0.01)
+        val dLon = (ORBIT_RADIUS_M * sin(rad)) / (EARTH_RADIUS_M * cosLat)
+        lat = orbitCenterLat + Math.toDegrees(dLat)
+        lon = orbitCenterLon + Math.toDegrees(dLon)
+        altitudeM = ORBIT_ALTITUDE_M
+        // Always face the center point being orbited, like a camera crane shot.
+        bearingDeg = bearingTo(lat, lon, orbitCenterLat, orbitCenterLon).toFloat()
+        lastEffectiveSpeedMps = 0.0
     }
 
     /** The actual ground speed (m/s) applied on the most recent [update] tick, manual or autopilot. */
@@ -73,6 +110,13 @@ class FlightController(
 
     /** Advances the simulation by [dtSeconds]. Call at a steady tick (e.g. every 50ms). */
     fun update(dtSeconds: Double) {
+        // Resume altitude-driven zoom the moment any real flight control is used again —
+        // see manualZoomOverride below for why this is cleared here specifically.
+        manualZoomOverride = null
+        if (orbitActive) {
+            updateOrbit(dtSeconds)
+            return
+        }
         if (autopilotActive) {
             updateAutopilot(dtSeconds)
             return
@@ -156,7 +200,7 @@ class FlightController(
         return z.coerceIn(2.0, MAX_ZOOM)
     }
 
-    fun tiltDeg(): Double = if (speedFrac > 0.02f || autopilotActive) 66.0 else tiltBeforeHover
+    fun tiltDeg(): Double = if (speedFrac > 0.02f || autopilotActive || orbitActive) 66.0 else tiltBeforeHover
 
     /**
      * Camera tilt remembered from the last gesture-driven hover look, synced via [syncFrom].
@@ -166,9 +210,18 @@ class FlightController(
     var tiltBeforeHover: Double = 62.0
         private set
 
+    /**
+     * A zoom level the user set manually by pinching while hovering, overriding the normal
+     * altitude-driven zoom until real flight controls (speed/turn/altitude) are used again —
+     * see [syncFrom] and the reset in [update]. Lets pinch-to-zoom actually "stick" instead of
+     * being silently overwritten by zoomForAltitude() on the very next tick.
+     */
+    var manualZoomOverride: Double? = null
+        private set
+
     fun toCameraPosition(): CameraPosition = CameraPosition.Builder()
         .target(LatLng(lat, lon))
-        .zoom(zoomForAltitude())
+        .zoom(manualZoomOverride ?: zoomForAltitude())
         .bearing(bearingDeg.toDouble())
         .tilt(tiltDeg())
         .build()
@@ -176,7 +229,8 @@ class FlightController(
     /**
      * Keeps our model in sync while the user free-looks or pans by dragging (hover mode) —
      * also pulls lat/lon from the camera target so a dragged/panned map position "sticks"
-     * instead of snapping back on the next tick.
+     * instead of snapping back on the next tick, and remembers any manual pinch-zoom the same
+     * way (see [manualZoomOverride]).
      */
     fun syncFrom(position: CameraPosition) {
         position.target?.let {
@@ -185,12 +239,16 @@ class FlightController(
         }
         bearingDeg = normalizeDeg(position.bearing.toFloat())
         tiltBeforeHover = position.tilt
+        manualZoomOverride = position.zoom
     }
 
     companion object {
         private const val EARTH_RADIUS_M = 6_371_000.0
-        private const val MAX_SPEED_MPS = 65.0          // ~234 km/h top arcade speed
-        private const val AUTOPILOT_SPEED_MPS = 110.0
+        // Doubled again after repeated "still too slow" feedback — remember this is further
+        // scaled by altitudeSpeedScale() (×0.35 up to ×8 depending on current altitude), so
+        // the actual top speed felt in-flight varies a lot with altitude.
+        private const val MAX_SPEED_MPS = 130.0
+        private const val AUTOPILOT_SPEED_MPS = 170.0
         private const val TURN_RATE_DEG_PER_SEC = 45.0
         private const val CLIMB_RATE_M_PER_SEC = 70.0
         // Keeps altitude from dropping into "blank imagery" territory — see MAX_ZOOM below.
@@ -202,6 +260,11 @@ class FlightController(
         const val MAX_ALTITUDE_M = 8000.0
         const val CRUISE_ALTITUDE_M = 1200.0
         private const val ARRIVAL_RADIUS_M = 120.0
+        // "Cinematic" orbit mode: circles a fixed point once roughly every 70 seconds, at a
+        // closer/lower vantage than normal cruise so the orbited landmark reads clearly.
+        private const val ORBIT_ANGULAR_SPEED_DEG_PER_SEC = 360.0 / 70.0
+        private const val ORBIT_RADIUS_M = 900.0
+        private const val ORBIT_ALTITUDE_M = 550.0
         // The altitude the base speed constants were originally tuned to feel right at (the old
         // 450m cruise altitude), used to scale speed so climbing doesn't make flight feel slower.
         private const val SPEED_REFERENCE_ALTITUDE_M = 450.0

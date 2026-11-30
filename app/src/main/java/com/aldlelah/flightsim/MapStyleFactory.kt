@@ -31,6 +31,11 @@ object MapStyleFactory {
       },
       "layers": [
         {
+          "id": "land-fill-background",
+          "type": "background",
+          "paint": { "background-color": "#cbb88f" }
+        },
+        {
           "id": "esri-satellite-layer",
           "type": "raster",
           "source": "esri-satellite",

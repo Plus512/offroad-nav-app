@@ -1,5 +1,6 @@
 <resources>
     <string name="app_name">الدليلة - محاكي الطيران</string>
+    <string name="splash_tagline">تحليق واقعي فوق مدنك المفضلة</string>
 
     <string name="search_hint">ابحث عن مدينة أو مكان…</string>
     <string name="label_direction">الاتجاه</string>
@@ -19,6 +20,7 @@
     <string name="dialog_travel_instant">انتقال فوري</string>
     <string name="dialog_travel_autopilot">طيار آلي</string>
     <string name="dialog_cancel">إلغاء</string>
+    <string name="label_distance">المسافة: %.1f كم</string>
 
     <string name="locating_user">جاري تحديد موقعك…</string>
     <string name="location_denied">تعذر الوصول لموقعك، سيبدأ التطبيق من موقع افتراضي</string>
@@ -36,6 +38,9 @@
     <string name="btn_effects">التأثيرات</string>
     <string name="effects_title">التأثيرات والإعدادات</string>
     <string name="label_sound">صوت المحرك والرياح</string>
+    <string name="label_base_layer">قاعدة الخريطة</string>
+    <string name="base_layer_satellite">صورة الأقمار الصناعية</string>
+    <string name="base_layer_streets">خريطة الشوارع (بدون سحاب)</string>
     <string name="label_lighting">الإضاءة</string>
     <string name="lighting_auto">تلقائي (حسب الوقت)</string>
     <string name="lighting_day">نهار دائم</string>
@@ -49,6 +54,25 @@
     <string name="weather_fog">ضباب</string>
     <string name="btn_close">إغلاق</string>
     <string name="btn_add_favorite">أضف للمفضلة</string>
+    <string name="btn_go_here">اذهب إلى هنا</string>
+    <string name="map_point_title">موقع على الخريطة</string>
+    <string name="btn_cinematic_orbit">تصوير سينمائي حول هذا الموقع</string>
+    <string name="orbit_started">بدأ التصوير السينمائي — اضغط إلغاء لإيقافه</string>
+    <string name="orbit_in_progress">تصوير سينمائي جارٍ…</string>
+    <string name="btn_achievements">الإنجازات</string>
+    <string name="achievements_title">الإنجازات</string>
+    <string name="achievement_unlocked_prefix">🏆 إنجاز جديد:</string>
+    <string name="btn_share_location">مشاركة</string>
+    <string name="share_chooser_title">مشاركة الموقع الحالي</string>
+    <string name="share_failed">تعذّرت المشاركة</string>
+    <string name="recent_places_title">آخر المواقع</string>
+    <string name="recent_places_empty">لا يوجد سجل بعد</string>
+    <string name="btn_recent_places">الأخيرة</string>
+    <string name="btn_export_favorites">تصدير المفضلة</string>
+    <string name="btn_import_favorites">استيراد المفضلة</string>
+    <string name="export_done">تم حفظ نسخة من المفضلة، يمكنك الآن مشاركتها</string>
+    <string name="import_done">تم استيراد %d موقعًا جديدًا</string>
+    <string name="import_failed">تعذّر قراءة الملف المحدد</string>
 
     <string name="btn_onboarding_start">ابدأ</string>
     <string name="onboarding_body">• اضغط 🔍 للبحث عن أي مدينة أو مكان في العالم.\n• اضغط ⭐ لحفظ مكان أو الذهاب لمكان محفوظ مسبقًا.\n• استخدم شريط السرعة للطيران، وأزرار ▲▼ للارتفاع، و◄► للاتجاه.\n• عند السرعة صفر يمكنك سحب الشاشة للنظر حولك بحرية.\n• زر ⊙ يعيدك لموقعك الحالي، وزر ✕ للخروج من التطبيق.</string>

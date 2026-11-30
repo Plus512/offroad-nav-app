@@ -2,6 +2,7 @@ package com.aldlelah.flightsim
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.media.AudioAttributes
@@ -33,6 +34,7 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.GeoJsonSource
 import java.util.Locale
@@ -60,13 +62,41 @@ class MainActivity : AppCompatActivity() {
     private var autopilotDestinationName: String? = null
     private var isAnimatingTravel = false
 
+    // The last place actually traveled to, kept even after arrival (unlike
+    // autopilotDestinationName, which clears on arrival) so a distance+bearing readout can
+    // keep showing "where was I headed" while hovering afterwards.
+    private var lastDestinationName: String? = null
+    private var lastDestinationLat: Double? = null
+    private var lastDestinationLon: Double? = null
+    private lateinit var txtLastDestInfo: TextView
+
     private var userLocationSource: GeoJsonSource? = null
     private var pendingLocationListener: android.location.LocationListener? = null
     private var locationTimeoutRunnable: Runnable? = null
 
+    // Picking a file to import favorites from — registered as a property (required before
+    // the activity reaches STARTED) rather than at the point of use.
+    private val importFavoritesLauncher =
+        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri == null) return@registerForActivityResult
+            try {
+                val json = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                val added = if (json != null) FavoritesStore.importJson(this, json) else -1
+                if (added >= 0) {
+                    Toast.makeText(this, String.format(Locale.US, getString(R.string.import_done), added), Toast.LENGTH_LONG).show()
+                } else {
+                    Toast.makeText(this, R.string.import_failed, Toast.LENGTH_LONG).show()
+                }
+            } catch (_: Exception) {
+                Toast.makeText(this, R.string.import_failed, Toast.LENGTH_LONG).show()
+            }
+        }
+
     private lateinit var nightOverlay: View
     private lateinit var nightGlowOverlay: View
+    private lateinit var nightSkyView: NightSkyView
     private lateinit var weatherOverlay: WeatherOverlayView
+    private var cityGlowQueryAccumulator = 0.0
 
     private var soundPool: SoundPool? = null
     private var engineSoundId = 0
@@ -97,11 +127,13 @@ class MainActivity : AppCompatActivity() {
         txtAlt = findViewById(R.id.txtAlt)
         txtSpd = findViewById(R.id.txtSpd)
         txtHoverHint = findViewById(R.id.txtHoverHint)
+        txtLastDestInfo = findViewById(R.id.txtLastDestInfo)
         txtStatus = findViewById(R.id.txtStatus)
         autopilotBar = findViewById(R.id.autopilotBar)
         txtAutopilot = findViewById(R.id.txtAutopilot)
         nightOverlay = findViewById(R.id.nightOverlay)
         nightGlowOverlay = findViewById(R.id.nightGlowOverlay)
+        nightSkyView = findViewById(R.id.nightSkyView)
         weatherOverlay = findViewById(R.id.weatherOverlay)
 
         setupControls()
@@ -143,17 +175,49 @@ class MainActivity : AppCompatActivity() {
                 nightOverlay.setBackgroundColor(0x990E1A33.toInt())
                 nightOverlay.visibility = View.VISIBLE
                 nightGlowOverlay.visibility = View.VISIBLE
+                nightSkyView.skyMode = NightSkyView.SkyMode.NIGHT
+                updateCityGlow() // right away, instead of waiting for the next throttled tick
+                AchievementsStore.recordFlag(this, "night_flight")
             }
             "dusk" -> {
                 nightOverlay.setBackgroundColor(0x3A0E1A33.toInt())
                 nightOverlay.visibility = View.VISIBLE
                 nightGlowOverlay.visibility = View.GONE
+                nightSkyView.skyMode = NightSkyView.SkyMode.DUSK
             }
             else -> {
                 nightOverlay.visibility = View.GONE
                 nightGlowOverlay.visibility = View.GONE
+                nightSkyView.skyMode = NightSkyView.SkyMode.OFF
             }
         }
+    }
+
+    /**
+     * Decides how much "city glow" the night sky should show — not a fixed look, but based on
+     * the actual buildings MapLibre is rendering under the camera right now (the same
+     * "buildings-3d" layer from MapStyleFactory, fed by real OpenStreetMap data). A screenful of
+     * buildings reads as a city (warmer horizon haze, most stars washed out by light
+     * pollution, like a real city at night); an empty desert view stays fully dark with a full
+     * star field. Throttled from the tick loop since queryRenderedFeatures isn't free to call
+     * every 50ms.
+     */
+    private fun updateCityGlow() {
+        val map = maplibreMap ?: return
+        if (nightSkyView.skyMode != NightSkyView.SkyMode.NIGHT) return
+        val buildingCount = try {
+            map.queryRenderedFeatures(
+                android.graphics.RectF(0f, 0f, mapView.width.toFloat(), mapView.height.toFloat()),
+                "buildings-3d"
+            ).size
+        } catch (_: Exception) {
+            0
+        }
+        // 25+ visible building footprints on screen already reads as a dense town/city.
+        val target = (buildingCount / 25f).coerceIn(0f, 1f)
+        // Smooth toward the target instead of snapping, so it doesn't flicker as buildings
+        // scroll in and out while flying along a city's edge.
+        nightSkyView.cityGlowStrength = nightSkyView.cityGlowStrength + (target - nightSkyView.cityGlowStrength) * 0.3f
     }
 
     // ---- weather: purely decorative, no real weather data — see WeatherOverlayView ----
@@ -169,6 +233,23 @@ class MainActivity : AppCompatActivity() {
         weatherOverlay.visibility = if (mode == WeatherOverlayView.Mode.CLEAR) View.GONE else View.VISIBLE
     }
 
+    /**
+     * Some areas of the Esri satellite imagery have real cloud cover baked permanently into the
+     * photo itself (captured that way at the time the source image was taken) — this cannot be
+     * animated or removed from app code since it's just pixels in the base map tile, not a
+     * rendered effect. As a practical workaround, this lets the user switch to the flat
+     * street/vector base (roads + buildings over a plain land color, no photo) for areas where
+     * the satellite photo is cloud-covered or otherwise unclear.
+     */
+    private fun updateBaseLayer() {
+        val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
+        val useStreets = prefs.getString("base_layer", "satellite") == "streets"
+        val style = maplibreMap?.style ?: return
+        style.getLayer("esri-satellite-layer")?.setProperties(
+            PropertyFactory.visibility(if (useStreets) Property.NONE else Property.VISIBLE)
+        )
+    }
+
     // ---- effects/settings dialog: sound on/off + lighting mode + weather ----
     private fun showEffectsDialog() {
         val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
@@ -176,8 +257,14 @@ class MainActivity : AppCompatActivity() {
         val switchSound = view.findViewById<android.widget.Switch>(R.id.switchSound)
         val radioGroup = view.findViewById<android.widget.RadioGroup>(R.id.radioLighting)
         val radioWeather = view.findViewById<android.widget.RadioGroup>(R.id.radioWeather)
+        val radioBaseLayer = view.findViewById<android.widget.RadioGroup>(R.id.radioBaseLayer)
 
         switchSound.isChecked = prefs.getBoolean("sound_enabled", true)
+
+        val currentBaseLayer = prefs.getString("base_layer", "satellite") ?: "satellite"
+        radioBaseLayer.check(
+            if (currentBaseLayer == "streets") R.id.radioBaseLayerStreets else R.id.radioBaseLayerSatellite
+        )
 
         val currentMode = prefs.getString("lighting_mode", "auto") ?: "auto"
         val checkedId = when (currentMode) {
@@ -198,7 +285,7 @@ class MainActivity : AppCompatActivity() {
         }
         radioWeather.check(checkedWeatherId)
 
-        AlertDialog.Builder(this)
+        AlertDialog.Builder(this, R.style.FlightSimDialogTheme)
             .setTitle(R.string.effects_title)
             .setView(view)
             .setPositiveButton(R.string.btn_close) { _, _ ->
@@ -218,9 +305,15 @@ class MainActivity : AppCompatActivity() {
                     else -> "CLEAR"
                 }
                 prefs.edit().putString("weather_mode", newWeather).apply()
+                val newBaseLayer = when (radioBaseLayer.checkedRadioButtonId) {
+                    R.id.radioBaseLayerStreets -> "streets"
+                    else -> "satellite"
+                }
+                prefs.edit().putString("base_layer", newBaseLayer).apply()
                 updateNightOverlay()
                 updateWeatherOverlay()
                 updateEngineSound()
+                updateBaseLayer()
             }
             .show()
     }
@@ -261,6 +354,7 @@ class MainActivity : AppCompatActivity() {
         maplibreMap = map
         map.setStyle(Style.Builder().fromJson(MapStyleFactory.styleJson())) { style ->
             map.moveCamera(CameraUpdateFactory.newCameraPosition(controller.toCameraPosition()))
+            updateBaseLayer()
 
             // A small "you are here" blue-dot marker, updated whenever we get a GPS fix.
             val source = GeoJsonSource("user-location-src", "{\"type\":\"FeatureCollection\",\"features\":[]}")
@@ -319,20 +413,71 @@ class MainActivity : AppCompatActivity() {
         // covers much more ground than at low altitude, so a fixed radius in km would either
         // never trigger (too tight up high) or trigger from anywhere (too loose down low).
         val radiusKm = (controller.altitudeM / 90.0).coerceIn(3.0, 60.0)
-        val landmark = Landmarks.nearestWithin(lat, lon, radiusKm, ::haversineKm) ?: return
+        val landmark = Landmarks.nearestWithin(lat, lon, radiusKm, ::haversineKm)
 
-        val alreadyFavorite = FavoritesStore.contains(this, landmark.lat, landmark.lon)
-        val builder = AlertDialog.Builder(this)
-            .setTitle(landmark.name)
-            .setMessage(landmark.description)
+        // Every tap on the map now shows an options card — not just taps on a known landmark —
+        // so touching the screen always does *something* visible instead of silently no-op'ing.
+        val coordsText = String.format(Locale.US, "%.5f, %.5f", lat, lon)
+        val title = landmark?.name ?: getString(R.string.map_point_title)
+        val message = landmark?.description ?: coordsText
+        var favoriteName = landmark?.name ?: String.format(Locale.US, "%.4f, %.4f", lat, lon)
+        val favoriteLat = landmark?.lat ?: lat
+        val favoriteLon = landmark?.lon ?: lon
+
+        val alreadyFavorite = FavoritesStore.contains(this, favoriteLat, favoriteLon)
+
+        // A small extra "cinematic orbit" action alongside the usual 3 dialog buttons — an
+        // AlertDialog only has 3 button slots, so this rides along as part of the body view.
+        val container = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(60, 8, 60, 0)
+        }
+        val msgView = TextView(this).apply {
+            text = message
+            setTextColor(ContextCompat.getColor(this@MainActivity, R.color.hud_text))
+            textSize = 15f
+        }
+        container.addView(msgView)
+        val btnOrbit = Button(this).apply {
+            text = getString(R.string.btn_cinematic_orbit)
+            setTextColor(ContextCompat.getColor(context, R.color.hud_cyan))
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        }
+        container.addView(btnOrbit)
+
+        val builder = AlertDialog.Builder(this, R.style.FlightSimDialogTheme)
+            .setTitle(title)
+            .setView(container)
             .setNegativeButton(R.string.btn_close, null)
+            .setNeutralButton(R.string.btn_go_here) { _, _ ->
+                showTravelChoiceDialog(SearchPlace(favoriteName, favoriteLat, favoriteLon))
+            }
         if (!alreadyFavorite) {
             builder.setPositiveButton(R.string.btn_add_favorite) { _, _ ->
-                FavoritesStore.add(this, FavoritePlace(landmark.name, landmark.lat, landmark.lon))
+                FavoritesStore.add(this, FavoritePlace(favoriteName, favoriteLat, favoriteLon))
+                AchievementsStore.recordFlag(this, "first_favorite")
                 Toast.makeText(this, R.string.saved_to_favorites, Toast.LENGTH_SHORT).show()
             }
         }
-        builder.show()
+        val dialog = builder.show()
+        btnOrbit.setOnClickListener {
+            controller.startOrbit(favoriteLat, favoriteLon)
+            Toast.makeText(this, R.string.orbit_started, Toast.LENGTH_SHORT).show()
+            dialog.dismiss()
+        }
+
+        // Not a known landmark: at minimum, resolve which town/city/region this point is in
+        // (reverse geocoding) instead of leaving the user with nothing but raw coordinates —
+        // this fills in once the lookup returns, updating the already-open dialog in place.
+        if (landmark == null) {
+            NominatimClient.reverseGeocode(lat, lon, onResult = { areaName ->
+                if (areaName != null) {
+                    favoriteName = areaName
+                    dialog.setTitle(areaName)
+                    msgView.text = "$areaName\n\n$coordsText"
+                }
+            }, onError = { })
+        }
     }
 
     private val tickRunnable = object : Runnable {
@@ -345,7 +490,7 @@ class MainActivity : AppCompatActivity() {
             val map = maplibreMap
             if (map != null && !isAnimatingTravel) {
                 val flying = controller.speedFrac > 0f || controller.turnInput != 0 ||
-                    controller.altInput != 0 || controller.autopilotActive
+                    controller.altInput != 0 || controller.autopilotActive || controller.orbitActive
                 if (flying) {
                     controller.update(dt)
                     map.moveCamera(CameraUpdateFactory.newCameraPosition(controller.toCameraPosition()))
@@ -354,6 +499,17 @@ class MainActivity : AppCompatActivity() {
                 }
                 updateHud()
                 updateEngineSound()
+                weatherOverlay.tick(controller.lastEffectiveSpeedMps, dt)
+                nightSkyView.tick(dt)
+                val newlyUnlocked = AchievementsStore.recordDistanceMeters(
+                    this@MainActivity, controller.lastEffectiveSpeedMps * dt
+                )
+                if (newlyUnlocked.isNotEmpty()) showAchievementToasts(newlyUnlocked)
+                cityGlowQueryAccumulator += dt
+                if (cityGlowQueryAccumulator >= 0.8) {
+                    cityGlowQueryAccumulator = 0.0
+                    updateCityGlow()
+                }
             }
             tickHandler.postDelayed(this, 50L)
         }
@@ -363,8 +519,23 @@ class MainActivity : AppCompatActivity() {
         txtAlt.text = String.format(Locale.US, "ALT %4.0fm", controller.altitudeM)
         val kmh = controller.lastEffectiveSpeedMps * 3.6
         txtSpd.text = String.format(Locale.US, "SPD %3.0f", kmh)
-        txtHoverHint.visibility = if (controller.speedFrac <= 0.001f && !controller.autopilotActive)
-            View.VISIBLE else View.INVISIBLE
+        val isHovering = controller.speedFrac <= 0.001f && !controller.autopilotActive &&
+            !controller.orbitActive
+        txtHoverHint.visibility = if (isHovering) View.VISIBLE else View.INVISIBLE
+
+        val destLat = lastDestinationLat
+        val destLon = lastDestinationLon
+        if (isHovering && destLat != null && destLon != null) {
+            val distKmToDest = haversineKm(controller.lat, controller.lon, destLat, destLon)
+            val bearing = bearingToDeg(controller.lat, controller.lon, destLat, destLon)
+            txtLastDestInfo.text = String.format(
+                Locale.US, "↳ %s · %.1f كم · %s",
+                lastDestinationName ?: "", distKmToDest, compassDirectionArabic(bearing)
+            )
+            txtLastDestInfo.visibility = View.VISIBLE
+        } else {
+            txtLastDestInfo.visibility = View.GONE
+        }
 
         if (controller.autopilotActive) {
             autopilotBar.visibility = View.VISIBLE
@@ -374,6 +545,9 @@ class MainActivity : AppCompatActivity() {
                 String.format(Locale.US, "%s · %.1f كم", name, distKm)
             else
                 String.format(Locale.US, "%.1f كم", distKm)
+        } else if (controller.orbitActive) {
+            autopilotBar.visibility = View.VISIBLE
+            txtAutopilot.text = getString(R.string.orbit_in_progress)
         } else {
             autopilotBar.visibility = View.GONE
         }
@@ -390,6 +564,8 @@ class MainActivity : AppCompatActivity() {
         val btnFavorites = findViewById<ImageButton>(R.id.btnFavorites)
         val btnMyLocation = findViewById<ImageButton>(R.id.btnMyLocation)
         val btnEffects = findViewById<ImageButton>(R.id.btnEffects)
+        val btnAchievements = findViewById<ImageButton>(R.id.btnAchievements)
+        val btnShareLocation = findViewById<ImageButton>(R.id.btnShareLocation)
         val btnExit = findViewById<ImageButton>(R.id.btnExit)
         val btnCancelAutopilot = findViewById<Button>(R.id.btnCancelAutopilot)
 
@@ -414,10 +590,15 @@ class MainActivity : AppCompatActivity() {
 
         btnEffects.setOnClickListener { showEffectsDialog() }
 
+        btnAchievements.setOnClickListener { showAchievementsDialog() }
+
+        btnShareLocation.setOnClickListener { shareCurrentView() }
+
         btnExit.setOnClickListener { finishAffinity() }
 
         btnCancelAutopilot.setOnClickListener {
             controller.cancelAutopilot()
+            controller.cancelOrbit()
             autopilotDestinationName = null
             autopilotBar.visibility = View.GONE
         }
@@ -448,7 +629,7 @@ class MainActivity : AppCompatActivity() {
         val adapter = ArrayAdapter<String>(this, R.layout.item_search_result, ArrayList())
         listResults.adapter = adapter
 
-        val dialog = AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this, R.style.FlightSimDialogTheme)
             .setView(view)
             .setNegativeButton(R.string.dialog_cancel, null)
             .create()
@@ -505,21 +686,43 @@ class MainActivity : AppCompatActivity() {
 
     private fun showFavoritesDialog() {
         val favorites = FavoritesStore.list(this)
-        if (favorites.isEmpty()) {
-            Toast.makeText(this, R.string.favorites_empty, Toast.LENGTH_LONG).show()
-            return
-        }
 
         val view = layoutInflater.inflate(R.layout.dialog_search, null)
         view.findViewById<View>(R.id.progressSearch).visibility = View.GONE
         val editQuery = view.findViewById<EditText>(R.id.editQuery)
         editQuery.visibility = View.GONE
         val listResults = view.findViewById<ListView>(R.id.listResults)
+        if (favorites.isEmpty()) {
+            view.findViewById<TextView>(R.id.txtSearchMsg).apply {
+                text = getString(R.string.favorites_empty)
+                visibility = View.VISIBLE
+            }
+        }
+
+        // Extra actions that don't fit the dialog's 3 fixed buttons: browse the automatic
+        // recent-places history, and back up/restore the favorites list as a plain text file.
+        val actionsRow = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+        }
+        fun actionButton(label: String, onClick: () -> Unit): Button = Button(this).apply {
+            text = label
+            textSize = 11f
+            setTextColor(ContextCompat.getColor(context, R.color.hud_cyan))
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+            )
+            setOnClickListener { onClick() }
+        }
+        actionsRow.addView(actionButton(getString(R.string.btn_recent_places)) { showRecentPlacesDialog() })
+        actionsRow.addView(actionButton(getString(R.string.btn_export_favorites)) { exportFavorites() })
+        actionsRow.addView(actionButton(getString(R.string.btn_import_favorites)) { importFavoritesLauncher.launch(arrayOf("*/*")) })
+        (view as android.widget.LinearLayout).addView(actionsRow, 0)
 
         val adapter = ArrayAdapter(this, R.layout.item_search_result, favorites.map { it.name })
         listResults.adapter = adapter
 
-        val dialog = AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this, R.style.FlightSimDialogTheme)
             .setTitle(R.string.favorites_title)
             .setView(view)
             .setNegativeButton(R.string.dialog_cancel, null)
@@ -533,7 +736,7 @@ class MainActivity : AppCompatActivity() {
 
         listResults.setOnItemLongClickListener { _, _, position, _ ->
             val fav = favorites.getOrNull(position) ?: return@setOnItemLongClickListener true
-            AlertDialog.Builder(this)
+            AlertDialog.Builder(this, R.style.FlightSimDialogTheme)
                 .setTitle(R.string.remove_favorite_title)
                 .setMessage(fav.name)
                 .setPositiveButton(R.string.btn_remove) { _, _ ->
@@ -548,12 +751,75 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    /** The automatic last-10-places history — same list UI as favorites, but auto-maintained:
+     *  tap to travel there again, long-press to promote it into the permanent favorites list. */
+    private fun showRecentPlacesDialog() {
+        val recents = RecentPlacesStore.list(this)
+        val view = layoutInflater.inflate(R.layout.dialog_search, null)
+        view.findViewById<View>(R.id.progressSearch).visibility = View.GONE
+        view.findViewById<EditText>(R.id.editQuery).visibility = View.GONE
+        val listResults = view.findViewById<ListView>(R.id.listResults)
+        if (recents.isEmpty()) {
+            view.findViewById<TextView>(R.id.txtSearchMsg).apply {
+                text = getString(R.string.recent_places_empty)
+                visibility = View.VISIBLE
+            }
+        }
+        listResults.adapter = ArrayAdapter(this, R.layout.item_search_result, recents.map { it.name })
+
+        val dialog = AlertDialog.Builder(this, R.style.FlightSimDialogTheme)
+            .setTitle(R.string.recent_places_title)
+            .setView(view)
+            .setNegativeButton(R.string.dialog_cancel, null)
+            .create()
+
+        listResults.setOnItemClickListener { _, _, position, _ ->
+            val place = recents.getOrNull(position) ?: return@setOnItemClickListener
+            dialog.dismiss()
+            showTravelChoiceDialog(SearchPlace(place.name, place.lat, place.lon))
+        }
+        listResults.setOnItemLongClickListener { _, _, position, _ ->
+            val place = recents.getOrNull(position) ?: return@setOnItemLongClickListener true
+            FavoritesStore.add(this, place)
+            AchievementsStore.recordFlag(this, "first_favorite")
+            Toast.makeText(this, R.string.saved_to_favorites, Toast.LENGTH_SHORT).show()
+            true
+        }
+        dialog.show()
+    }
+
+    /** Writes the favorites list to a shareable text file (via the FileProvider also used for
+     *  sharing a map snapshot) and opens the normal Android share sheet — the easiest way to
+     *  back it up or move it to another device without needing a cloud account. */
+    private fun exportFavorites() {
+        try {
+            val json = FavoritesStore.exportJson(this)
+            val dir = java.io.File(cacheDir, "shared").apply { mkdirs() }
+            val file = java.io.File(dir, "dalilah_favorites.json")
+            file.writeText(json)
+            val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/json"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            Toast.makeText(this, R.string.export_done, Toast.LENGTH_SHORT).show()
+            startActivity(Intent.createChooser(intent, getString(R.string.btn_export_favorites)))
+        } catch (_: Exception) {
+            Toast.makeText(this, R.string.share_failed, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun showTravelChoiceDialog(place: SearchPlace) {
-        AlertDialog.Builder(this)
+        val distanceKm = haversineKm(controller.lat, controller.lon, place.lat, place.lon)
+        val message = place.displayName + "\n\n" +
+            getString(R.string.label_distance, distanceKm)
+        AlertDialog.Builder(this, R.style.FlightSimDialogTheme)
             .setTitle(R.string.dialog_travel_title)
-            .setMessage(place.displayName)
+            .setMessage(message)
             .setPositiveButton(R.string.dialog_travel_instant) { _, _ ->
                 animateInstantTravelTo(place)
+                recordArrival(place)
             }
             .setNeutralButton(R.string.dialog_travel_autopilot) { _, _ ->
                 autopilotDestinationName = place.displayName
@@ -561,9 +827,96 @@ class MainActivity : AppCompatActivity() {
                     // Arrived: nothing extra needed, controller already switched to hover.
                     autopilotDestinationName = null
                 }
+                recordArrival(place)
             }
             .setNegativeButton(R.string.dialog_cancel, null)
             .show()
+    }
+
+    /** Counts towards the "places visited" achievements and the automatic recent-places list —
+     *  called the moment travel to [place] is initiated (instant or autopilot), since either
+     *  way the destination is where the user is headed. */
+    private fun recordArrival(place: SearchPlace) {
+        RecentPlacesStore.record(this, FavoritePlace(place.displayName, place.lat, place.lon))
+        lastDestinationName = place.displayName
+        lastDestinationLat = place.lat
+        lastDestinationLon = place.lon
+        val newlyUnlocked = AchievementsStore.recordVisit(this, place.displayName)
+        if (newlyUnlocked.isNotEmpty()) showAchievementToasts(newlyUnlocked)
+    }
+
+    /** 8-point compass label for a bearing in degrees, for a quick human-readable direction
+     *  rather than a raw number. */
+    private fun compassDirectionArabic(bearing: Double): String {
+        val dirs = arrayOf("شمال", "شمال شرق", "شرق", "جنوب شرق", "جنوب", "جنوب غرب", "غرب", "شمال غرب")
+        val normalized = ((bearing % 360.0) + 360.0) % 360.0
+        val index = ((normalized + 22.5) / 45.0).toInt() % 8
+        return dirs[index]
+    }
+
+    private fun showAchievementToasts(unlocked: List<Achievement>) {
+        for (a in unlocked) {
+            Toast.makeText(
+                this,
+                "${getString(R.string.achievement_unlocked_prefix)} ${a.title}",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    private fun showAchievementsDialog() {
+        val lines = AchievementsStore.allWithStatus(this).joinToString("\n\n") { (ach, unlocked) ->
+            val mark = if (unlocked) "✓" else "•"
+            "$mark ${ach.title} — ${ach.description}"
+        }
+        val visited = AchievementsStore.visitedCount(this)
+        val distanceKm = AchievementsStore.totalDistanceKm(this)
+        val header = String.format(Locale.US, "%d مواقع · %.0f كم إجمالي\n\n", visited, distanceKm)
+        AlertDialog.Builder(this, R.style.FlightSimDialogTheme)
+            .setTitle(R.string.achievements_title)
+            .setMessage(header + lines)
+            .setNegativeButton(R.string.btn_close, null)
+            .show()
+    }
+
+    /** Shares a snapshot of the current map view plus the current coordinates, via the normal
+     *  Android share sheet — a quick way to show someone where you are in the simulator. */
+    private fun shareCurrentView() {
+        val map = maplibreMap
+        if (map == null) {
+            Toast.makeText(this, R.string.share_failed, Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            map.snapshot { bitmap ->
+                if (bitmap == null) {
+                    Toast.makeText(this, R.string.share_failed, Toast.LENGTH_SHORT).show()
+                    return@snapshot
+                }
+                try {
+                    val dir = java.io.File(cacheDir, "shared").apply { mkdirs() }
+                    val file = java.io.File(dir, "dalilah_${System.currentTimeMillis()}.jpg")
+                    java.io.FileOutputStream(file).use { out ->
+                        bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out)
+                    }
+                    val uri = androidx.core.content.FileProvider.getUriForFile(
+                        this, "$packageName.fileprovider", file
+                    )
+                    val coordsText = String.format(Locale.US, "%.5f, %.5f", controller.lat, controller.lon)
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "image/jpeg"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        putExtra(Intent.EXTRA_TEXT, "$coordsText — ${getString(R.string.app_name)}")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(Intent.createChooser(intent, getString(R.string.share_chooser_title)))
+                } catch (_: Exception) {
+                    Toast.makeText(this, R.string.share_failed, Toast.LENGTH_SHORT).show()
+                }
+            }
+        } catch (_: Exception) {
+            Toast.makeText(this, R.string.share_failed, Toast.LENGTH_SHORT).show()
+        }
     }
 
     /**
@@ -677,6 +1030,15 @@ class MainActivity : AppCompatActivity() {
         return r * c
     }
 
+    private fun bearingToDeg(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val phi1 = Math.toRadians(lat1)
+        val phi2 = Math.toRadians(lat2)
+        val dLambda = Math.toRadians(lon2 - lon1)
+        val y = sin(dLambda) * cos(phi2)
+        val x = cos(phi1) * sin(phi2) - sin(phi1) * cos(phi2) * cos(dLambda)
+        return (Math.toDegrees(Math.atan2(y, x)) + 360.0) % 360.0
+    }
+
     private fun ensureLocationPermission() {
         val fine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
         if (fine == PackageManager.PERMISSION_GRANTED) {
@@ -710,6 +1072,13 @@ class MainActivity : AppCompatActivity() {
             controller.instantTravelTo(lat, lon)
             maplibreMap?.let { it.moveCamera(CameraUpdateFactory.newCameraPosition(controller.toCameraPosition())) }
             updateUserLocationDot(lat, lon)
+            // While hovering, the tick loop reads the camera's position back into the
+            // controller every 50ms (so dragging the map "sticks"). moveCamera's effect isn't
+            // always visible to an immediate read of map.cameraPosition on the very next tick,
+            // so that read-back could silently snap us right back to the old spot. Briefly
+            // pause that sync so the jump has time to actually land first.
+            isAnimatingTravel = true
+            tickHandler.postDelayed({ isAnimatingTravel = false }, 180L)
         }
 
         try {

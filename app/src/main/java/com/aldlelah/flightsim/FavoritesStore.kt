@@ -46,6 +46,42 @@ object FavoritesStore {
     private fun isSameSpot(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Boolean =
         Math.abs(lat1 - lat2) < 0.0005 && Math.abs(lon1 - lon2) < 0.0005
 
+    /** The full favorites list as a plain JSON string, for backing up/sharing to another device. */
+    fun exportJson(context: Context): String {
+        val arr = JSONArray()
+        for (p in list(context)) {
+            val o = JSONObject()
+            o.put("name", p.name)
+            o.put("lat", p.lat)
+            o.put("lon", p.lon)
+            arr.put(o)
+        }
+        return arr.toString(2)
+    }
+
+    /** Merges places from a previously-exported JSON string into the current favorites.
+     *  Returns how many new places were actually added (duplicates by location are skipped). */
+    fun importJson(context: Context, json: String): Int {
+        val arr = try {
+            JSONArray(json)
+        } catch (_: Exception) {
+            return -1
+        }
+        var added = 0
+        for (i in 0 until arr.length()) {
+            try {
+                val o = arr.getJSONObject(i)
+                val place = FavoritePlace(o.getString("name"), o.getDouble("lat"), o.getDouble("lon"))
+                val before = list(context).size
+                add(context, place)
+                if (list(context).size > before) added++
+            } catch (_: Exception) {
+                // skip malformed entries, keep importing the rest
+            }
+        }
+        return added
+    }
+
     private fun save(context: Context, places: List<FavoritePlace>) {
         val arr = JSONArray()
         for (p in places) {

@@ -11,4 +11,18 @@
         <item name="windowNoTitle">true</item>
     </style>
 
+    <!-- Dark HUD-styled dialog (instead of the default plain white AlertDialog box), used
+         for every dialog in the app so text stays legible and the look matches the rest
+         of the cockpit UI. -->
+    <style name="FlightSimDialogTheme" parent="Theme.AppCompat.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/bg_panel</item>
+        <item name="android:textColorPrimary">@color/hud_text</item>
+        <item name="android:textColor">@color/hud_text</item>
+        <item name="colorAccent">@color/hud_cyan</item>
+        <item name="android:colorAccent">@color/hud_cyan</item>
+        <item name="colorControlActivated">@color/hud_cyan</item>
+        <item name="android:colorControlActivated">@color/hud_cyan</item>
+        <item name="android:colorControlNormal">@color/hud_cyan_soft</item>
+    </style>
+
 </resources>

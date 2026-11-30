@@ -32,6 +32,13 @@
         android:background="@drawable/bg_night_glow"
         android:visibility="gone" />
 
+    <!-- real sky/horizon: dusk gradient or a night sky with stars + a city-glow horizon band
+         that reacts to actual building density below (see MainActivity's updateCityGlow) -->
+    <com.aldlelah.flightsim.NightSkyView
+        android:id="@+id/nightSkyView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
     <!-- crosshair, fixed at the optical center -->
     <FrameLayout
         android:layout_width="36dp"
@@ -175,6 +182,26 @@
             android:contentDescription="@string/btn_effects" />
 
         <ImageButton
+            android:id="@+id/btnAchievements"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_circle_button"
+            android:src="@android:drawable/ic_menu_myplaces"
+            app:tint="@color/hud_amber"
+            android:contentDescription="@string/btn_achievements" />
+
+        <ImageButton
+            android:id="@+id/btnShareLocation"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_circle_button"
+            android:src="@android:drawable/ic_menu_share"
+            app:tint="@color/hud_cyan"
+            android:contentDescription="@string/btn_share_location" />
+
+        <ImageButton
             android:id="@+id/btnExit"
             android:layout_width="44dp"
             android:layout_height="44dp"
@@ -229,9 +256,18 @@
                     android:id="@+id/btnTurnLeft"
                     android:layout_width="64dp"
                     android:layout_height="64dp"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:padding="0dp"
+                    android:insetLeft="0dp"
+                    android:insetTop="0dp"
+                    android:insetRight="0dp"
+                    android:insetBottom="0dp"
+                    android:stateListAnimator="@null"
+                    android:elevation="0dp"
                     android:background="@drawable/bg_circle_button"
                     android:text="◄"
-                    android:textColor="@color/hud_cyan"
+                    android:textColor="@color/button_arrow_text"
                     android:textSize="20sp" />
 
                 <Button
@@ -239,9 +275,18 @@
                     android:layout_width="64dp"
                     android:layout_height="64dp"
                     android:layout_marginStart="10dp"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:padding="0dp"
+                    android:insetLeft="0dp"
+                    android:insetTop="0dp"
+                    android:insetRight="0dp"
+                    android:insetBottom="0dp"
+                    android:stateListAnimator="@null"
+                    android:elevation="0dp"
                     android:background="@drawable/bg_circle_button"
                     android:text="►"
-                    android:textColor="@color/hud_cyan"
+                    android:textColor="@color/button_arrow_text"
                     android:textSize="20sp" />
             </LinearLayout>
 
@@ -277,6 +322,17 @@
                     android:textColor="@color/hud_amber"
                     android:textSize="11sp"
                     android:visibility="invisible" />
+
+                <!-- distance+bearing back to the last place traveled to, shown only while
+                     hovering so there's always a "where was I headed" reference on screen -->
+                <TextView
+                    android:id="@+id/txtLastDestInfo"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:textColor="@color/hud_cyan_soft"
+                    android:textSize="11sp"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <!-- altitude up / down -->
@@ -291,9 +347,18 @@
                     android:id="@+id/btnAltDown"
                     android:layout_width="56dp"
                     android:layout_height="56dp"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:padding="0dp"
+                    android:insetLeft="0dp"
+                    android:insetTop="0dp"
+                    android:insetRight="0dp"
+                    android:insetBottom="0dp"
+                    android:stateListAnimator="@null"
+                    android:elevation="0dp"
                     android:background="@drawable/bg_circle_button"
                     android:text="▼"
-                    android:textColor="@color/hud_cyan"
+                    android:textColor="@color/button_arrow_text"
                     android:textSize="18sp" />
 
                 <Button
@@ -301,9 +366,18 @@
                     android:layout_width="56dp"
                     android:layout_height="56dp"
                     android:layout_marginStart="10dp"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:padding="0dp"
+                    android:insetLeft="0dp"
+                    android:insetTop="0dp"
+                    android:insetRight="0dp"
+                    android:insetBottom="0dp"
+                    android:stateListAnimator="@null"
+                    android:elevation="0dp"
                     android:background="@drawable/bg_circle_button"
                     android:text="▲"
-                    android:textColor="@color/hud_cyan"
+                    android:textColor="@color/button_arrow_text"
                     android:textSize="18sp" />
             </LinearLayout>
         </LinearLayout>
