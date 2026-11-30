@@ -4,6 +4,8 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.pm.PackageManager
 import android.location.LocationManager
+import android.media.AudioAttributes
+import android.media.SoundPool
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -18,6 +20,8 @@ import android.widget.ListView
 import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
+import android.widget.Toast
+import java.util.Calendar
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
@@ -60,6 +64,12 @@ class MainActivity : AppCompatActivity() {
     private var pendingLocationListener: android.location.LocationListener? = null
     private var locationTimeoutRunnable: Runnable? = null
 
+    private lateinit var nightOverlay: View
+
+    private var soundPool: SoundPool? = null
+    private var engineSoundId = 0
+    private var engineStreamId = 0
+
     private val requestLocationPermission = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -88,9 +98,58 @@ class MainActivity : AppCompatActivity() {
         txtStatus = findViewById(R.id.txtStatus)
         autopilotBar = findViewById(R.id.autopilotBar)
         txtAutopilot = findViewById(R.id.txtAutopilot)
+        nightOverlay = findViewById(R.id.nightOverlay)
 
         setupControls()
+        setupEngineSound()
+        maybeShowOnboarding()
+        updateNightOverlay()
         ensureLocationPermission()
+    }
+
+    // ---- one-time onboarding ----
+    private fun maybeShowOnboarding() {
+        val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
+        if (prefs.getBoolean("onboarding_shown", false)) return
+        val overlay = findViewById<View>(R.id.onboardingOverlay)
+        overlay.visibility = View.VISIBLE
+        findViewById<Button>(R.id.btnOnboardingDismiss).setOnClickListener {
+            overlay.visibility = View.GONE
+            prefs.edit().putBoolean("onboarding_shown", true).apply()
+        }
+    }
+
+    // ---- simple night tint, based on the device's local clock ----
+    private fun updateNightOverlay() {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val isNight = hour < 6 || hour >= 19
+        nightOverlay.visibility = if (isNight) View.VISIBLE else View.GONE
+    }
+
+    // ---- engine/wind ambience, loudness and pitch follow the current ground speed ----
+    private fun setupEngineSound() {
+        val attrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_GAME)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        val pool = SoundPool.Builder().setMaxStreams(1).setAudioAttributes(attrs).build()
+        soundPool = pool
+        pool.setOnLoadCompleteListener { sp, sampleId, status ->
+            if (status == 0 && sampleId == engineSoundId) {
+                engineStreamId = sp.play(sampleId, 0f, 0f, 1, -1, 1f)
+            }
+        }
+        engineSoundId = pool.load(this, R.raw.engine_loop, 1)
+    }
+
+    private fun updateEngineSound() {
+        val pool = soundPool ?: return
+        if (engineStreamId == 0) return
+        val speedFrac = if (controller.autopilotActive) 0.55f else controller.speedFrac
+        val volume = (0.12f + speedFrac * 0.75f).coerceIn(0f, 1f)
+        val rate = (0.75f + speedFrac * 0.85f).coerceIn(0.5f, 2.0f)
+        pool.setVolume(engineStreamId, volume, volume)
+        pool.setRate(engineStreamId, rate)
     }
 
     private fun onMapReady(map: MapLibreMap) {
@@ -123,6 +182,11 @@ class MainActivity : AppCompatActivity() {
             // around, like panning/orbiting in Google Earth's 3D view (synced back into our
             // model each tick via FlightController.syncFrom so programmatic flight resumes
             // smoothly from wherever the user left the map).
+            // Raise the allowed camera pitch above MapLibre's 60° default so our 66° cruise
+            // tilt (needed to actually see the horizon extend, rather than looking almost
+            // straight down) isn't silently clamped back down.
+            map.setMaxPitchPreference(70.0)
+
             map.uiSettings.isScrollGesturesEnabled = true
             map.uiSettings.isZoomGesturesEnabled = false
             map.uiSettings.isRotateGesturesEnabled = true
@@ -156,6 +220,7 @@ class MainActivity : AppCompatActivity() {
                     controller.syncFrom(map.cameraPosition)
                 }
                 updateHud()
+                updateEngineSound()
             }
             tickHandler.postDelayed(this, 50L)
         }
@@ -189,6 +254,7 @@ class MainActivity : AppCompatActivity() {
         val btnDown = findViewById<Button>(R.id.btnAltDown)
         val seekSpeed = findViewById<SeekBar>(R.id.seekSpeed)
         val btnSearch = findViewById<ImageButton>(R.id.btnSearch)
+        val btnFavorites = findViewById<ImageButton>(R.id.btnFavorites)
         val btnMyLocation = findViewById<ImageButton>(R.id.btnMyLocation)
         val btnExit = findViewById<ImageButton>(R.id.btnExit)
         val btnCancelAutopilot = findViewById<Button>(R.id.btnCancelAutopilot)
@@ -207,6 +273,8 @@ class MainActivity : AppCompatActivity() {
         })
 
         btnSearch.setOnClickListener { showSearchDialog() }
+
+        btnFavorites.setOnClickListener { showFavoritesDialog() }
 
         btnMyLocation.setOnClickListener { ensureLocationPermission() }
 
@@ -283,6 +351,62 @@ class MainActivity : AppCompatActivity() {
             val place = searchResults.getOrNull(position) ?: return@setOnItemClickListener
             dialog.dismiss()
             showTravelChoiceDialog(place)
+        }
+
+        listResults.setOnItemLongClickListener { _, _, position, _ ->
+            val place = searchResults.getOrNull(position) ?: return@setOnItemLongClickListener true
+            if (FavoritesStore.contains(this, place.lat, place.lon)) {
+                Toast.makeText(this, R.string.already_in_favorites, Toast.LENGTH_SHORT).show()
+            } else {
+                FavoritesStore.add(this, FavoritePlace(place.displayName, place.lat, place.lon))
+                Toast.makeText(this, R.string.saved_to_favorites, Toast.LENGTH_SHORT).show()
+            }
+            true
+        }
+
+        dialog.show()
+    }
+
+    private fun showFavoritesDialog() {
+        val favorites = FavoritesStore.list(this)
+        if (favorites.isEmpty()) {
+            Toast.makeText(this, R.string.favorites_empty, Toast.LENGTH_LONG).show()
+            return
+        }
+
+        val view = layoutInflater.inflate(R.layout.dialog_search, null)
+        view.findViewById<View>(R.id.progressSearch).visibility = View.GONE
+        val editQuery = view.findViewById<EditText>(R.id.editQuery)
+        editQuery.visibility = View.GONE
+        val listResults = view.findViewById<ListView>(R.id.listResults)
+
+        val adapter = ArrayAdapter(this, R.layout.item_search_result, favorites.map { it.name })
+        listResults.adapter = adapter
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.favorites_title)
+            .setView(view)
+            .setNegativeButton(R.string.dialog_cancel, null)
+            .create()
+
+        listResults.setOnItemClickListener { _, _, position, _ ->
+            val fav = favorites.getOrNull(position) ?: return@setOnItemClickListener
+            dialog.dismiss()
+            showTravelChoiceDialog(SearchPlace(fav.name, fav.lat, fav.lon))
+        }
+
+        listResults.setOnItemLongClickListener { _, _, position, _ ->
+            val fav = favorites.getOrNull(position) ?: return@setOnItemLongClickListener true
+            AlertDialog.Builder(this)
+                .setTitle(R.string.remove_favorite_title)
+                .setMessage(fav.name)
+                .setPositiveButton(R.string.btn_remove) { _, _ ->
+                    FavoritesStore.remove(this, fav)
+                    dialog.dismiss()
+                }
+                .setNegativeButton(R.string.dialog_cancel, null)
+                .show()
+            true
         }
 
         dialog.show()
@@ -493,8 +617,8 @@ class MainActivity : AppCompatActivity() {
 
     // ---- MapView lifecycle forwarding ----
     override fun onStart() { super.onStart(); mapView.onStart() }
-    override fun onResume() { super.onResume(); mapView.onResume() }
-    override fun onPause() { super.onPause(); mapView.onPause() }
+    override fun onResume() { super.onResume(); mapView.onResume(); soundPool?.autoResume(); updateNightOverlay() }
+    override fun onPause() { super.onPause(); mapView.onPause(); soundPool?.autoPause() }
     override fun onStop() { super.onStop(); mapView.onStop() }
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }
     override fun onDestroy() {
@@ -504,6 +628,8 @@ class MainActivity : AppCompatActivity() {
         pendingLocationListener?.let {
             try { (getSystemService(LOCATION_SERVICE) as LocationManager).removeUpdates(it) } catch (_: Exception) {}
         }
+        soundPool?.release()
+        soundPool = null
         mapView.onDestroy()
     }
     override fun onSaveInstanceState(outState: Bundle) {

@@ -82,7 +82,11 @@ class FlightController(
             bearingDeg = normalizeDeg((bearingDeg + TURN_RATE_DEG_PER_SEC * turnInput * dtSeconds).toFloat())
         }
         if (altInput != 0) {
-            altitudeM = (altitudeM + CLIMB_RATE_M_PER_SEC * altInput * dtSeconds)
+            // Same altitude-proportional scaling as ground speed: a fixed climb rate in m/s
+            // feels slower and slower the higher you go (more altitude range, same visual
+            // zoom change per meter), so scale it up with altitude to keep response snappy
+            // at any height.
+            altitudeM = (altitudeM + CLIMB_RATE_M_PER_SEC * altitudeSpeedScale() * altInput * dtSeconds)
                 .coerceIn(MIN_ALTITUDE_M, MAX_ALTITUDE_M)
         }
         if (speedFrac > 0f) {
@@ -147,14 +151,14 @@ class FlightController(
         return z.coerceIn(2.0, 20.5)
     }
 
-    fun tiltDeg(): Double = if (speedFrac > 0.02f || autopilotActive) 58.0 else tiltBeforeHover
+    fun tiltDeg(): Double = if (speedFrac > 0.02f || autopilotActive) 66.0 else tiltBeforeHover
 
     /**
      * Camera tilt remembered from the last gesture-driven hover look, synced via [syncFrom].
      * Starts angled (not a flat top-down view) so the app opens in a 3D perspective by default,
      * matching the requested "Google Earth style" look; the user can still flatten it by dragging.
      */
-    var tiltBeforeHover: Double = 55.0
+    var tiltBeforeHover: Double = 62.0
         private set
 
     fun toCameraPosition(): CameraPosition = CameraPosition.Builder()
@@ -183,7 +187,7 @@ class FlightController(
         private const val MAX_SPEED_MPS = 65.0          // ~234 km/h top arcade speed
         private const val AUTOPILOT_SPEED_MPS = 110.0
         private const val TURN_RATE_DEG_PER_SEC = 45.0
-        private const val CLIMB_RATE_M_PER_SEC = 20.0
+        private const val CLIMB_RATE_M_PER_SEC = 70.0
         private const val MIN_ALTITUDE_M = 40.0
         const val MAX_ALTITUDE_M = 8000.0
         const val CRUISE_ALTITUDE_M = 1200.0

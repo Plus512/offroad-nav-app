@@ -6,4 +6,5 @@
     <color name="hud_amber">#FFCC3C</color>
     <color name="hud_button_fill">#16283C</color>
     <color name="splash_bg">#0A1218</color>
+    <color name="hud_panel_translucent">#A60A1218</color>
 </resources>

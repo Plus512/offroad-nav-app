@@ -10,6 +10,14 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
+    <!-- simple night tint: a translucent dark-navy wash over the imagery at night hours -->
+    <View
+        android:id="@+id/nightOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#4A0E1A33"
+        android:visibility="gone" />
+
     <!-- crosshair, fixed at the optical center -->
     <FrameLayout
         android:layout_width="36dp"
@@ -33,7 +41,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_margin="12dp"
-        android:background="@drawable/bg_panel"
+        android:background="@drawable/bg_panel_translucent"
         android:orientation="horizontal"
         android:gravity="center_vertical"
         android:padding="8dp">
@@ -46,6 +54,16 @@
             android:src="@android:drawable/ic_menu_search"
             app:tint="@color/hud_cyan"
             android:contentDescription="@string/search_hint" />
+
+        <ImageButton
+            android:id="@+id/btnFavorites"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_circle_button"
+            android:src="@android:drawable/btn_star_big_on"
+            app:tint="@color/hud_amber"
+            android:contentDescription="@string/btn_favorites" />
 
         <TextView
             android:id="@+id/txtAlt"
@@ -276,5 +294,54 @@
             android:textColor="@color/hud_cyan_soft"
             android:textSize="11sp" />
     </LinearLayout>
+
+    <!-- one-time onboarding shown on first launch only -->
+    <FrameLayout
+        android:id="@+id/onboardingOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#D6050709"
+        android:visibility="gone"
+        android:clickable="true"
+        android:focusable="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:layout_margin="28dp"
+            android:background="@drawable/bg_panel"
+            android:orientation="vertical"
+            android:padding="22dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="@string/app_name"
+                android:textColor="@color/hud_cyan"
+                android:textSize="18sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/txtOnboardingBody"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:text="@string/onboarding_body"
+                android:textColor="@color/hud_text"
+                android:textSize="14sp"
+                android:lineSpacingExtra="4dp" />
+
+            <Button
+                android:id="@+id/btnOnboardingDismiss"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="18dp"
+                android:background="@drawable/bg_circle_button"
+                android:text="@string/btn_onboarding_start"
+                android:textColor="@color/hud_cyan" />
+        </LinearLayout>
+    </FrameLayout>
 
 </FrameLayout>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Same look as bg_panel, but semi-transparent — used for the top bar so it no longer
+     blocks the view of the horizon/scenery behind it while tilted. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/hud_panel_translucent" />
+    <stroke android:width="2dp" android:color="@color/hud_cyan_soft" />
+    <corners android:radius="20dp" />
+</shape>

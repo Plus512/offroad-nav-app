@@ -1,0 +1,63 @@
+package com.aldlelah.flightsim
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** A saved favorite place the user can jump back to without searching again. */
+data class FavoritePlace(val name: String, val lat: Double, val lon: Double)
+
+/**
+ * Minimal favorites storage backed by SharedPreferences, holding a small JSON array.
+ * No external dependency needed — org.json ships with Android.
+ */
+object FavoritesStore {
+    private const val PREFS = "favorites_prefs"
+    private const val KEY = "favorites_json"
+
+    fun list(context: Context): List<FavoritePlace> {
+        val raw = prefs(context).getString(KEY, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                FavoritePlace(o.getString("name"), o.getDouble("lat"), o.getDouble("lon"))
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun contains(context: Context, lat: Double, lon: Double): Boolean =
+        list(context).any { isSameSpot(it.lat, it.lon, lat, lon) }
+
+    fun add(context: Context, place: FavoritePlace) {
+        val current = list(context).toMutableList()
+        if (current.any { isSameSpot(it.lat, it.lon, place.lat, place.lon) }) return
+        current.add(place)
+        save(context, current)
+    }
+
+    fun remove(context: Context, place: FavoritePlace) {
+        val current = list(context).filterNot { isSameSpot(it.lat, it.lon, place.lat, place.lon) }
+        save(context, current)
+    }
+
+    private fun isSameSpot(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Boolean =
+        Math.abs(lat1 - lat2) < 0.0005 && Math.abs(lon1 - lon2) < 0.0005
+
+    private fun save(context: Context, places: List<FavoritePlace>) {
+        val arr = JSONArray()
+        for (p in places) {
+            val o = JSONObject()
+            o.put("name", p.name)
+            o.put("lat", p.lat)
+            o.put("lon", p.lon)
+            arr.put(o)
+        }
+        prefs(context).edit().putString(KEY, arr.toString()).apply()
+    }
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+}

@@ -46,17 +46,35 @@ object NominatimClient {
                     try {
                         val body = resp.body?.string().orEmpty()
                         val arr = JSONArray(body)
-                        val places = ArrayList<SearchPlace>()
+                        // Nominatim often ranks a broad administrative boundary (e.g. "Amman
+                        // Governorate") above the actual city/town point for the same name —
+                        // and that boundary's centroid can land far out in empty desert, away
+                        // from the real city center. Push pure administrative-boundary results
+                        // below real place nodes (city/town/village/...) so picking "the first
+                        // result" lands you in the actual place, not an arbitrary region centroid.
+                        data class Ranked(val place: SearchPlace, val priority: Int)
+                        val ranked = ArrayList<Ranked>()
                         for (i in 0 until arr.length()) {
                             val obj = arr.getJSONObject(i)
-                            places.add(
-                                SearchPlace(
-                                    displayName = obj.optString("display_name"),
-                                    lat = obj.getString("lat").toDouble(),
-                                    lon = obj.getString("lon").toDouble()
+                            val cls = obj.optString("class")
+                            val typ = obj.optString("type")
+                            val priority = when {
+                                cls == "place" -> 0
+                                cls == "boundary" && typ == "administrative" -> 2
+                                else -> 1
+                            }
+                            ranked.add(
+                                Ranked(
+                                    SearchPlace(
+                                        displayName = obj.optString("display_name"),
+                                        lat = obj.getString("lat").toDouble(),
+                                        lon = obj.getString("lon").toDouble()
+                                    ),
+                                    priority
                                 )
                             )
                         }
+                        val places = ranked.sortedBy { it.priority }.map { it.place }
                         mainHandler.post { onResult(places) }
                     } catch (e: Exception) {
                         mainHandler.post { onError(e.message ?: "parse error") }

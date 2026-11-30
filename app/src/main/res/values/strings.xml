@@ -24,4 +24,15 @@
     <string name="location_denied">تعذر الوصول لموقعك، سيبدأ التطبيق من موقع افتراضي</string>
     <string name="search_no_results">لا توجد نتائج</string>
     <string name="search_error">تعذر البحث، تحقق من الاتصال بالإنترنت</string>
+
+    <string name="btn_favorites">المفضلة</string>
+    <string name="favorites_title">المواقع المفضلة</string>
+    <string name="favorites_empty">لا توجد مواقع محفوظة بعد. ابحث عن مكان واضغط مطولًا عليه لحفظه هنا.</string>
+    <string name="saved_to_favorites">تم الحفظ في المفضلة</string>
+    <string name="already_in_favorites">هذا الموقع محفوظ مسبقًا</string>
+    <string name="remove_favorite_title">إزالة من المفضلة؟</string>
+    <string name="btn_remove">إزالة</string>
+
+    <string name="btn_onboarding_start">ابدأ</string>
+    <string name="onboarding_body">• اضغط 🔍 للبحث عن أي مدينة أو مكان في العالم.\n• اضغط ⭐ لحفظ مكان أو الذهاب لمكان محفوظ مسبقًا.\n• استخدم شريط السرعة للطيران، وأزرار ▲▼ للارتفاع، و◄► للاتجاه.\n• عند السرعة صفر يمكنك سحب الشاشة للنظر حولك بحرية.\n• زر ⊙ يعيدك لموقعك الحالي، وزر ✕ للخروج من التطبيق.</string>
 </resources>
