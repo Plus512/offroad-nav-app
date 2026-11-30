@@ -65,6 +65,8 @@ class MainActivity : AppCompatActivity() {
     private var locationTimeoutRunnable: Runnable? = null
 
     private lateinit var nightOverlay: View
+    private lateinit var nightGlowOverlay: View
+    private lateinit var weatherOverlay: WeatherOverlayView
 
     private var soundPool: SoundPool? = null
     private var engineSoundId = 0
@@ -99,11 +101,14 @@ class MainActivity : AppCompatActivity() {
         autopilotBar = findViewById(R.id.autopilotBar)
         txtAutopilot = findViewById(R.id.txtAutopilot)
         nightOverlay = findViewById(R.id.nightOverlay)
+        nightGlowOverlay = findViewById(R.id.nightGlowOverlay)
+        weatherOverlay = findViewById(R.id.weatherOverlay)
 
         setupControls()
         setupEngineSound()
         maybeShowOnboarding()
         updateNightOverlay()
+        updateWeatherOverlay()
         ensureLocationPermission()
     }
 
@@ -119,11 +124,105 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // ---- simple night tint, based on the device's local clock ----
+    // ---- lighting: "تلقائي" follows the device clock, or the user can force a mode ----
     private fun updateNightOverlay() {
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        val isNight = hour < 6 || hour >= 19
-        nightOverlay.visibility = if (isNight) View.VISIBLE else View.GONE
+        val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
+        val mode = prefs.getString("lighting_mode", "auto") ?: "auto"
+
+        val effectiveMode = if (mode == "auto") {
+            val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            when {
+                hour < 5 || hour >= 20 -> "night"
+                (hour in 5..6) || (hour in 18..19) -> "dusk"
+                else -> "day"
+            }
+        } else mode
+
+        when (effectiveMode) {
+            "night" -> {
+                nightOverlay.setBackgroundColor(0x990E1A33.toInt())
+                nightOverlay.visibility = View.VISIBLE
+                nightGlowOverlay.visibility = View.VISIBLE
+            }
+            "dusk" -> {
+                nightOverlay.setBackgroundColor(0x3A0E1A33.toInt())
+                nightOverlay.visibility = View.VISIBLE
+                nightGlowOverlay.visibility = View.GONE
+            }
+            else -> {
+                nightOverlay.visibility = View.GONE
+                nightGlowOverlay.visibility = View.GONE
+            }
+        }
+    }
+
+    // ---- weather: purely decorative, no real weather data — see WeatherOverlayView ----
+    private fun updateWeatherOverlay() {
+        val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
+        val saved = prefs.getString("weather_mode", "CLEAR") ?: "CLEAR"
+        val mode = try {
+            WeatherOverlayView.Mode.valueOf(saved)
+        } catch (_: IllegalArgumentException) {
+            WeatherOverlayView.Mode.CLEAR
+        }
+        weatherOverlay.mode = mode
+        weatherOverlay.visibility = if (mode == WeatherOverlayView.Mode.CLEAR) View.GONE else View.VISIBLE
+    }
+
+    // ---- effects/settings dialog: sound on/off + lighting mode + weather ----
+    private fun showEffectsDialog() {
+        val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
+        val view = layoutInflater.inflate(R.layout.dialog_effects, null)
+        val switchSound = view.findViewById<android.widget.Switch>(R.id.switchSound)
+        val radioGroup = view.findViewById<android.widget.RadioGroup>(R.id.radioLighting)
+        val radioWeather = view.findViewById<android.widget.RadioGroup>(R.id.radioWeather)
+
+        switchSound.isChecked = prefs.getBoolean("sound_enabled", true)
+
+        val currentMode = prefs.getString("lighting_mode", "auto") ?: "auto"
+        val checkedId = when (currentMode) {
+            "day" -> R.id.radioLightingDay
+            "dusk" -> R.id.radioLightingDusk
+            "night" -> R.id.radioLightingNight
+            else -> R.id.radioLightingAuto
+        }
+        radioGroup.check(checkedId)
+
+        val currentWeather = prefs.getString("weather_mode", "CLEAR") ?: "CLEAR"
+        val checkedWeatherId = when (currentWeather) {
+            "WHITE_CLOUDS" -> R.id.radioWeatherWhiteClouds
+            "DARK_CLOUDS" -> R.id.radioWeatherDarkClouds
+            "RAIN" -> R.id.radioWeatherRain
+            "FOG" -> R.id.radioWeatherFog
+            else -> R.id.radioWeatherClear
+        }
+        radioWeather.check(checkedWeatherId)
+
+        AlertDialog.Builder(this)
+            .setTitle(R.string.effects_title)
+            .setView(view)
+            .setPositiveButton(R.string.btn_close) { _, _ ->
+                prefs.edit().putBoolean("sound_enabled", switchSound.isChecked).apply()
+                val newMode = when (radioGroup.checkedRadioButtonId) {
+                    R.id.radioLightingDay -> "day"
+                    R.id.radioLightingDusk -> "dusk"
+                    R.id.radioLightingNight -> "night"
+                    else -> "auto"
+                }
+                prefs.edit().putString("lighting_mode", newMode).apply()
+                val newWeather = when (radioWeather.checkedRadioButtonId) {
+                    R.id.radioWeatherWhiteClouds -> "WHITE_CLOUDS"
+                    R.id.radioWeatherDarkClouds -> "DARK_CLOUDS"
+                    R.id.radioWeatherRain -> "RAIN"
+                    R.id.radioWeatherFog -> "FOG"
+                    else -> "CLEAR"
+                }
+                prefs.edit().putString("weather_mode", newWeather).apply()
+                updateNightOverlay()
+                updateWeatherOverlay()
+                updateEngineSound()
+            }
+            .show()
     }
 
     // ---- engine/wind ambience, loudness and pitch follow the current ground speed ----
@@ -145,6 +244,12 @@ class MainActivity : AppCompatActivity() {
     private fun updateEngineSound() {
         val pool = soundPool ?: return
         if (engineStreamId == 0) return
+        val soundEnabled = getSharedPreferences("app_prefs", MODE_PRIVATE)
+            .getBoolean("sound_enabled", true)
+        if (!soundEnabled) {
+            pool.setVolume(engineStreamId, 0f, 0f)
+            return
+        }
         val speedFrac = if (controller.autopilotActive) 0.55f else controller.speedFrac
         val volume = (0.12f + speedFrac * 0.75f).coerceIn(0f, 1f)
         val rate = (0.75f + speedFrac * 0.85f).coerceIn(0.5f, 2.0f)
@@ -196,10 +301,38 @@ class MainActivity : AppCompatActivity() {
             map.uiSettings.isLogoEnabled = true
             map.uiSettings.isAttributionEnabled = true
 
+            // Tapping near a known landmark shows a short info card (with a favorite toggle),
+            // instead of the tap doing nothing.
+            map.addOnMapClickListener { latLng ->
+                handleMapTap(latLng.latitude, latLng.longitude)
+                true
+            }
+
             running = true
             lastTickNanos = System.nanoTime()
             tickHandler.post(tickRunnable)
         }
+    }
+
+    private fun handleMapTap(lat: Double, lon: Double) {
+        // Scale the "near enough" radius with altitude: at a high cruise altitude a screen-tap
+        // covers much more ground than at low altitude, so a fixed radius in km would either
+        // never trigger (too tight up high) or trigger from anywhere (too loose down low).
+        val radiusKm = (controller.altitudeM / 90.0).coerceIn(3.0, 60.0)
+        val landmark = Landmarks.nearestWithin(lat, lon, radiusKm, ::haversineKm) ?: return
+
+        val alreadyFavorite = FavoritesStore.contains(this, landmark.lat, landmark.lon)
+        val builder = AlertDialog.Builder(this)
+            .setTitle(landmark.name)
+            .setMessage(landmark.description)
+            .setNegativeButton(R.string.btn_close, null)
+        if (!alreadyFavorite) {
+            builder.setPositiveButton(R.string.btn_add_favorite) { _, _ ->
+                FavoritesStore.add(this, FavoritePlace(landmark.name, landmark.lat, landmark.lon))
+                Toast.makeText(this, R.string.saved_to_favorites, Toast.LENGTH_SHORT).show()
+            }
+        }
+        builder.show()
     }
 
     private val tickRunnable = object : Runnable {
@@ -256,6 +389,7 @@ class MainActivity : AppCompatActivity() {
         val btnSearch = findViewById<ImageButton>(R.id.btnSearch)
         val btnFavorites = findViewById<ImageButton>(R.id.btnFavorites)
         val btnMyLocation = findViewById<ImageButton>(R.id.btnMyLocation)
+        val btnEffects = findViewById<ImageButton>(R.id.btnEffects)
         val btnExit = findViewById<ImageButton>(R.id.btnExit)
         val btnCancelAutopilot = findViewById<Button>(R.id.btnCancelAutopilot)
 
@@ -277,6 +411,8 @@ class MainActivity : AppCompatActivity() {
         btnFavorites.setOnClickListener { showFavoritesDialog() }
 
         btnMyLocation.setOnClickListener { ensureLocationPermission() }
+
+        btnEffects.setOnClickListener { showEffectsDialog() }
 
         btnExit.setOnClickListener { finishAffinity() }
 

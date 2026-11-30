@@ -33,6 +33,23 @@
     <string name="remove_favorite_title">إزالة من المفضلة؟</string>
     <string name="btn_remove">إزالة</string>
 
+    <string name="btn_effects">التأثيرات</string>
+    <string name="effects_title">التأثيرات والإعدادات</string>
+    <string name="label_sound">صوت المحرك والرياح</string>
+    <string name="label_lighting">الإضاءة</string>
+    <string name="lighting_auto">تلقائي (حسب الوقت)</string>
+    <string name="lighting_day">نهار دائم</string>
+    <string name="lighting_dusk">مسائي (تعتيم خفيف)</string>
+    <string name="lighting_night">ليل دامس</string>
+    <string name="label_weather">الطقس</string>
+    <string name="weather_clear">مشمس</string>
+    <string name="weather_white_clouds">غيوم بيضاء</string>
+    <string name="weather_dark_clouds">غيوم سوداء</string>
+    <string name="weather_rain">مطر خفيف</string>
+    <string name="weather_fog">ضباب</string>
+    <string name="btn_close">إغلاق</string>
+    <string name="btn_add_favorite">أضف للمفضلة</string>
+
     <string name="btn_onboarding_start">ابدأ</string>
     <string name="onboarding_body">• اضغط 🔍 للبحث عن أي مدينة أو مكان في العالم.\n• اضغط ⭐ لحفظ مكان أو الذهاب لمكان محفوظ مسبقًا.\n• استخدم شريط السرعة للطيران، وأزرار ▲▼ للارتفاع، و◄► للاتجاه.\n• عند السرعة صفر يمكنك سحب الشاشة للنظر حولك بحرية.\n• زر ⊙ يعيدك لموقعك الحالي، وزر ✕ للخروج من التطبيق.</string>
 </resources>

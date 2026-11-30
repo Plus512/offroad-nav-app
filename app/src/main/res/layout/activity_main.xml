@@ -10,12 +10,26 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
+    <!-- decorative weather layer (clouds/rain/fog) — purely visual, no real weather data -->
+    <com.aldlelah.flightsim.WeatherOverlayView
+        android:id="@+id/weatherOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
     <!-- simple night tint: a translucent dark-navy wash over the imagery at night hours -->
     <View
         android:id="@+id/nightOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="#4A0E1A33"
+        android:visibility="gone" />
+
+    <!-- soft warm glow layered above the night tint, only shown in full "night دامس" mode -->
+    <View
+        android:id="@+id/nightGlowOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_night_glow"
         android:visibility="gone" />
 
     <!-- crosshair, fixed at the optical center -->
@@ -149,6 +163,16 @@
             android:src="@android:drawable/ic_menu_mylocation"
             app:tint="@color/hud_cyan"
             android:contentDescription="@string/btn_my_location" />
+
+        <ImageButton
+            android:id="@+id/btnEffects"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_circle_button"
+            android:src="@android:drawable/ic_menu_preferences"
+            app:tint="@color/hud_cyan"
+            android:contentDescription="@string/btn_effects" />
 
         <ImageButton
             android:id="@+id/btnExit"

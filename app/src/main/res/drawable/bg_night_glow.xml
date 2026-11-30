@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A soft warm radial glow used only in full "night دامس" mode, layered above the dark
+     night tint, to suggest ambient/simulated lighting rather than just a flat dark filter. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient
+        android:type="radial"
+        android:gradientRadius="420dp"
+        android:centerColor="#2EFFD9A0"
+        android:centerX="0.5"
+        android:centerY="0.42"
+        android:endColor="#00000000" />
+</shape>

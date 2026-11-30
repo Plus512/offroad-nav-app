@@ -139,16 +139,21 @@ class FlightController(
         lon += Math.toDegrees(dLon)
     }
 
-    /** Rough "feels right" mapping from altitude to a MapLibre zoom level. */
+    /**
+     * Rough "feels right" mapping from altitude to a MapLibre zoom level. Capped at
+     * [MAX_ZOOM] rather than the raw ~20.5 the formula would allow: beyond that, the Esri
+     * satellite imagery frequently has no real resolution left for the area (especially
+     * remote/desert regions) and the view just goes blank instead of showing a closer photo.
+     */
     fun zoomForAltitude(): Double {
         val z = 21.0 - (ln(altitudeM / 8.0) / ln(2.0))
-        return z.coerceIn(2.0, 20.5)
+        return z.coerceIn(2.0, MAX_ZOOM)
     }
 
     /** The zoom level that would correspond to an arbitrary altitude (used for camera animations). */
     fun zoomForAltitudeValue(altitude: Double): Double {
         val z = 21.0 - (ln(altitude / 8.0) / ln(2.0))
-        return z.coerceIn(2.0, 20.5)
+        return z.coerceIn(2.0, MAX_ZOOM)
     }
 
     fun tiltDeg(): Double = if (speedFrac > 0.02f || autopilotActive) 66.0 else tiltBeforeHover
@@ -188,7 +193,12 @@ class FlightController(
         private const val AUTOPILOT_SPEED_MPS = 110.0
         private const val TURN_RATE_DEG_PER_SEC = 45.0
         private const val CLIMB_RATE_M_PER_SEC = 70.0
-        private const val MIN_ALTITUDE_M = 40.0
+        // Keeps altitude from dropping into "blank imagery" territory — see MAX_ZOOM below.
+        private const val MIN_ALTITUDE_M = 180.0
+        // The closest zoom we ever ask the camera for. Esri's satellite imagery commonly
+        // has no real resolution beyond this in remote/desert areas, so going closer just
+        // shows a blank/grey tile instead of a closer photo — this is the practical ceiling.
+        private const val MAX_ZOOM = 16.5
         const val MAX_ALTITUDE_M = 8000.0
         const val CRUISE_ALTITUDE_M = 1200.0
         private const val ARRIVAL_RADIUS_M = 120.0

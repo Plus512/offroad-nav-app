@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="18dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/label_sound"
+            android:textColor="@color/hud_text"
+            android:textSize="15sp" />
+
+        <Switch
+            android:id="@+id/switchSound"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content" />
+    </LinearLayout>
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="18dp"
+        android:text="@string/label_lighting"
+        android:textColor="@color/hud_text"
+        android:textSize="15sp" />
+
+    <RadioGroup
+        android:id="@+id/radioLighting"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:orientation="vertical">
+
+        <RadioButton
+            android:id="@+id/radioLightingAuto"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/lighting_auto"
+            android:textColor="@color/hud_text" />
+
+        <RadioButton
+            android:id="@+id/radioLightingDay"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/lighting_day"
+            android:textColor="@color/hud_text" />
+
+        <RadioButton
+            android:id="@+id/radioLightingDusk"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/lighting_dusk"
+            android:textColor="@color/hud_text" />
+
+        <RadioButton
+            android:id="@+id/radioLightingNight"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/lighting_night"
+            android:textColor="@color/hud_text" />
+    </RadioGroup>
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="18dp"
+        android:text="@string/label_weather"
+        android:textColor="@color/hud_text"
+        android:textSize="15sp" />
+
+    <RadioGroup
+        android:id="@+id/radioWeather"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:orientation="vertical">
+
+        <RadioButton
+            android:id="@+id/radioWeatherClear"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/weather_clear"
+            android:textColor="@color/hud_text" />
+
+        <RadioButton
+            android:id="@+id/radioWeatherWhiteClouds"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/weather_white_clouds"
+            android:textColor="@color/hud_text" />
+
+        <RadioButton
+            android:id="@+id/radioWeatherDarkClouds"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/weather_dark_clouds"
+            android:textColor="@color/hud_text" />
+
+        <RadioButton
+            android:id="@+id/radioWeatherRain"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/weather_rain"
+            android:textColor="@color/hud_text" />
+
+        <RadioButton
+            android:id="@+id/radioWeatherFog"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/weather_fog"
+            android:textColor="@color/hud_text" />
+    </RadioGroup>
+
+</LinearLayout>
