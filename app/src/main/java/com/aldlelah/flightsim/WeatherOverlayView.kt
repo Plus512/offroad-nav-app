@@ -8,8 +8,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Rect
-import android.graphics.RectF
 import android.graphics.Shader
 import android.util.AttributeSet
 import android.view.View
@@ -77,8 +75,22 @@ class WeatherOverlayView @JvmOverloads constructor(
             null
         }
     }
-    private val glassSrcRect = Rect()
-    private val glassDstRect = RectF()
+
+    // The glass texture is rescaled to the view's exact size ONCE (cached here) instead of on
+    // every frame — rescaling a large bitmap every draw call was a major source of per-frame
+    // CPU cost and visible stutter. Re-cached only if the view's size actually changes.
+    private var scaledGlassBitmap: Bitmap? = null
+    private var scaledGlassW = -1
+    private var scaledGlassH = -1
+
+    // Cached gradient/blur objects — building a new LinearGradient or BlurMaskFilter is
+    // relatively expensive, so each is rebuilt only when the inputs that actually change its
+    // shape (view size, dark/light) change, not on every single frame.
+    private var cloudBlurW = -1
+    private var streakBlurW = -1
+    private var overcastGradW = -1
+    private var overcastGradH = -1
+    private var overcastGradDark: Boolean? = null
 
     init {
         // BlurMaskFilter (soft cloud puffs + the rain streak texture) only renders with a
@@ -134,8 +146,12 @@ class WeatherOverlayView @JvmOverloads constructor(
         val w = width.toFloat()
         val h = height.toFloat()
         val puffColor = if (dark) Color.argb(150, 70, 76, 86) else Color.argb(170, 255, 255, 255)
-        val blur = (w * 0.09f).coerceAtLeast(40f)
-        cloudPaint.maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
+        val wInt = width
+        if (cloudBlurW != wInt) {
+            val blur = (w * 0.09f).coerceAtLeast(40f)
+            cloudPaint.maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
+            cloudBlurW = wInt
+        }
         cloudPaint.color = puffColor
 
         // A handful of soft puffs drifting slowly left-to-right at different heights/speeds.
@@ -159,16 +175,24 @@ class WeatherOverlayView @JvmOverloads constructor(
     private fun drawOvercastCeiling(canvas: Canvas, dark: Boolean) {
         val w = width.toFloat()
         val h = height.toFloat()
-        val scale = rainIntensity
-        val topColor = if (dark) Color.argb((209 * scale).toInt(), 28, 32, 40)
-        else Color.argb((153 * scale).toInt(), 55, 62, 74)
-        val bottomColor = if (dark) Color.argb((26 * scale).toInt(), 28, 32, 40)
-        else Color.argb(0, 55, 62, 74)
-        overcastPaint.shader = LinearGradient(
-            0f, 0f, 0f, h * (if (dark) 0.85f else 0.68f),
-            topColor, bottomColor,
-            Shader.TileMode.CLAMP
-        )
+        val wInt = width
+        val hInt = height
+        // The gradient's own colors are built at full strength once per size/dark change; the
+        // rainIntensity fade is applied separately via Paint.alpha every frame (cheap — no new
+        // shader object), instead of rebuilding a new LinearGradient on every single draw.
+        if (overcastGradW != wInt || overcastGradH != hInt || overcastGradDark != dark) {
+            val topColor = if (dark) Color.argb(209, 28, 32, 40) else Color.argb(153, 55, 62, 74)
+            val bottomColor = if (dark) Color.argb(26, 28, 32, 40) else Color.argb(0, 55, 62, 74)
+            overcastPaint.shader = LinearGradient(
+                0f, 0f, 0f, h * (if (dark) 0.85f else 0.68f),
+                topColor, bottomColor,
+                Shader.TileMode.CLAMP
+            )
+            overcastGradW = wInt
+            overcastGradH = hInt
+            overcastGradDark = dark
+        }
+        overcastPaint.alpha = (rainIntensity * 255f).toInt().coerceIn(0, 255)
         canvas.drawRect(0f, 0f, w, h, overcastPaint)
     }
 
@@ -178,8 +202,12 @@ class WeatherOverlayView @JvmOverloads constructor(
     private fun drawStreakTexture(canvas: Canvas, dark: Boolean, strength: Float) {
         val w = width.toFloat()
         val h = height.toFloat()
-        val blur = w * 0.14f
-        streakPaint.maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
+        val wInt = width
+        if (streakBlurW != wInt) {
+            val blur = w * 0.14f
+            streakPaint.maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
+            streakBlurW = wInt
+        }
         streakPaint.strokeWidth = w * 0.09f
         val bandR = if (dark) 200 else 215
         val bandG = if (dark) 212 else 225
@@ -193,7 +221,6 @@ class WeatherOverlayView @JvmOverloads constructor(
             streakPaint.color = Color.argb((bandAlpha * 255).toInt(), bandR, bandG, bandB)
             canvas.drawLine(cx - h * 0.12f, -20f, cx + h * 0.12f, h + 20f, streakPaint)
         }
-        streakPaint.maskFilter = null
     }
 
     /** "كروما المطر" — a cool blue-grey color wash over the whole frame, the way real overcast
@@ -217,10 +244,18 @@ class WeatherOverlayView @JvmOverloads constructor(
         val pulse = 0.5f + 0.5f * Math.sin((phase * 2.2 * 2.0 * Math.PI)).toFloat()
         val a = (glassIntensity * (0.15f + 0.85f * pulse)).coerceIn(0f, 1f)
         if (a < 0.02f) return
-        glassSrcRect.set(0, 0, bmp.width, bmp.height)
-        glassDstRect.set(0f, 0f, width.toFloat(), height.toFloat())
+        // Rescaling a ~720x1560 bitmap to the screen size on every single frame was the
+        // heaviest part of this draw — cache a pre-scaled copy sized to the view and only
+        // rebuild it if the view's size actually changes, so each frame is just a cheap 1:1
+        // alpha-blended blit instead of a resize.
+        if (scaledGlassBitmap == null || scaledGlassW != width || scaledGlassH != height) {
+            scaledGlassBitmap = Bitmap.createScaledBitmap(bmp, width, height, true)
+            scaledGlassW = width
+            scaledGlassH = height
+        }
+        val toDraw = scaledGlassBitmap ?: bmp
         glassPaint.alpha = (a * 255).toInt().coerceIn(0, 255)
-        canvas.drawBitmap(bmp, glassSrcRect, glassDstRect, glassPaint)
+        canvas.drawBitmap(toDraw, 0f, 0f, glassPaint)
     }
 
     private fun drawFog(canvas: Canvas) {

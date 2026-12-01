@@ -248,7 +248,11 @@ class FlightController(
         // scaled by altitudeSpeedScale() (×0.35 up to ×8 depending on current altitude), so
         // the actual top speed felt in-flight varies a lot with altitude.
         private const val MAX_SPEED_MPS = 130.0
-        private const val AUTOPILOT_SPEED_MPS = 170.0
+        // Sized so a 2000km autopilot trip takes roughly 5 minutes at cruise altitude's speed
+        // scaling (×2.667 at CRUISE_ALTITUDE_M=1200 ÷ SPEED_REFERENCE_ALTITUDE_M=450) — a plain
+        // doubling (170→340) still meant ~37 minutes for 2000km, which سليم said was still far
+        // too long; 2000km ÷ 300s ÷ 2.667 ≈ 2500 is the value that actually gets there.
+        private const val AUTOPILOT_SPEED_MPS = 2500.0
         private const val TURN_RATE_DEG_PER_SEC = 45.0
         private const val CLIMB_RATE_M_PER_SEC = 70.0
         // Keeps altitude from dropping into "blank imagery" territory — see MAX_ZOOM below.

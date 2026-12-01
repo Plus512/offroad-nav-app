@@ -120,4 +120,53 @@ object LocationsDbHelper {
             mainHandler.post { onResult(result) }
         }
     }
+
+    /** Nearest named place to (lat, lon) within a small search box — used for the flight
+     *  attendant voice's periodic "نحن الآن فوق منطقة كذا" announcements during an autopilot
+     *  flight. [radiusDeg] bounds the search box (≈39km per 0.35° near the equator); returns
+     *  null via [onResult] if nothing in the bundled database falls inside it. */
+    fun nearestPlace(
+        context: Context,
+        lat: Double, lon: Double,
+        radiusDeg: Double = 0.35,
+        onResult: (LocalPlace?) -> Unit
+    ) {
+        val appContext = context.applicationContext
+        workerThread.execute {
+            val result = try {
+                val database = open(appContext)
+                if (database == null) {
+                    null
+                } else {
+                    var best: LocalPlace? = null
+                    var bestDistSq = Double.MAX_VALUE
+                    database.rawQuery(
+                        "SELECT title, latitude, longitude FROM locations " +
+                            "WHERE latitude BETWEEN ? AND ? AND longitude BETWEEN ? AND ? LIMIT 3000",
+                        arrayOf(
+                            (lat - radiusDeg).toString(), (lat + radiusDeg).toString(),
+                            (lon - radiusDeg).toString(), (lon + radiusDeg).toString()
+                        )
+                    ).use { cursor ->
+                        while (cursor.moveToNext()) {
+                            val title = cursor.getString(0) ?: continue
+                            val pLat = cursor.getDouble(1)
+                            val pLon = cursor.getDouble(2)
+                            val dLat = pLat - lat
+                            val dLon = pLon - lon
+                            val distSq = dLat * dLat + dLon * dLon
+                            if (distSq < bestDistSq) {
+                                bestDistSq = distSq
+                                best = LocalPlace(title, pLat, pLon)
+                            }
+                        }
+                    }
+                    best
+                }
+            } catch (_: Exception) {
+                null
+            }
+            mainHandler.post { onResult(result) }
+        }
+    }
 }

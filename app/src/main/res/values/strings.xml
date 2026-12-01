@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">الدليلة - محاكي الطيران</string>
+    <string name="app_name">محاكي الطيران الدليلة</string>
     <string name="splash_tagline">تحليق واقعي فوق مدنك المفضلة</string>
 
     <string name="search_hint">ابحث عن مدينة أو مكان…</string>
@@ -67,6 +67,20 @@
     <string name="btn_share_location">مشاركة</string>
     <string name="share_chooser_title">مشاركة الموقع الحالي</string>
     <string name="share_failed">تعذّرت المشاركة</string>
+    <string name="watermark_credit">بواسطة تطبيق محاكي الطيران الدليلة</string>
+    <string name="video_folder_name">محاكي الطيران الدليلة</string>
+    <string name="arrival_title">تم الوصول</string>
+    <string name="arrival_message">وصلت إلى %s. هل تريد حفظ هذه الرحلة كفيديو؟</string>
+    <string name="btn_save_video">حفظ كفيديو</string>
+    <string name="video_saved">تم حفظ الفيديو في معرض الفيديوهات</string>
+    <string name="video_save_failed">تعذّر حفظ الفيديو</string>
+    <string name="label_voice_announcer">صوت المضيفة أثناء الطيار الآلي</string>
+    <string name="announce_departure_with_origin">سيداتي وسادتي، انطلقت رحلتنا الآن من %1$s متجهين إلى %2$s. نتمنى لكم رحلة سعيدة.</string>
+    <string name="announce_departure_no_origin">سيداتي وسادتي، انطلقت رحلتنا الآن متجهين إلى %s. نتمنى لكم رحلة سعيدة.</string>
+    <string name="announce_over_area_with_time">نحن الآن فوق منطقة %1$s. يتبقى للوصول نحو %2$d دقيقة.</string>
+    <string name="announce_over_area_only">نحن الآن فوق منطقة %s.</string>
+    <string name="announce_time_only">يتبقى للوصول نحو %d دقيقة.</string>
+    <string name="announce_arrival">وصلنا الآن إلى وجهتنا. شكرًا لاختياركم محاكي الطيران الدليلة.</string>
     <string name="recent_places_title">آخر المواقع</string>
     <string name="recent_places_empty">لا يوجد سجل بعد</string>
     <string name="btn_recent_places">الأخيرة</string>

@@ -84,6 +84,24 @@ class MainActivity : AppCompatActivity() {
     private var currentFavoritesDialog: AlertDialog? = null
     private var locationTimeoutRunnable: Runnable? = null
 
+    // Time-lapse recording of an autopilot flight (map view only, per سليم's choice) — captures
+    // a map snapshot every flightCaptureIntervalMs while autopilotActive, feeding each frame
+    // straight into the encoder (see FlightRecorder) so memory use doesn't grow with flight
+    // length. The recorder itself is created lazily from the very first captured snapshot's
+    // own pixel size, so this doesn't need to guess the MapView's resolution up front.
+    private var flightRecorder: FlightRecorder? = null
+    private var flightRecordingActive = false
+    private val flightCaptureIntervalMs = 400L
+
+    // "مضيفة الطيران" voice — Arabic (فصحى) text-to-speech announcements during an autopilot
+    // flight (departure / periodic "نحن فوق منطقة كذا" + remaining time / arrival). Toggleable
+    // in الإعدادات ("voice_announcer_enabled" pref, default on). The announcer itself is created
+    // lazily on first use since TextToSpeech initialization briefly touches disk/IPC.
+    private var flightAnnouncer: FlightAnnouncer? = null
+    private var voiceAnnouncerEnabled = true
+    private var voiceAnnounceAccumulator = 0.0
+    private var lastAnnouncedAreaTitle: String? = null
+
     // Picking a file to import favorites from — registered as a property (required before
     // the activity reaches STARTED) rather than at the point of use.
     private val importFavoritesLauncher =
@@ -151,7 +169,55 @@ class MainActivity : AppCompatActivity() {
         maybeShowOnboarding()
         updateNightOverlay()
         updateWeatherOverlay()
+        voiceAnnouncerEnabled = getSharedPreferences("app_prefs", MODE_PRIVATE)
+            .getBoolean("voice_announcer_enabled", true)
         ensureLocationPermission()
+    }
+
+    /** Lazily creates the TTS "مضيفة" voice on first real use (autopilot departure), rather
+     *  than paying its brief init cost on every app launch even when autopilot is never used. */
+    private fun getOrCreateFlightAnnouncer(): FlightAnnouncer {
+        var announcer = flightAnnouncer
+        if (announcer == null) {
+            announcer = FlightAnnouncer(this)
+            flightAnnouncer = announcer
+        }
+        return announcer
+    }
+
+    private fun announce(text: String) {
+        if (!voiceAnnouncerEnabled) return
+        getOrCreateFlightAnnouncer().speak(text)
+    }
+
+    /** Periodic "نحن الآن فوق منطقة كذا … يتبقى للوصول كذا دقيقة" during an autopilot flight —
+     *  looks up the nearest named place in the bundled desert-locations database (async; same
+     *  data source already used for the on-map place-name labels) and combines it with the
+     *  remaining time at the current speed. Silently does nothing if the voice is off, if the
+     *  flight already ended by the time the lookup returns, or if nothing is close enough to
+     *  name an area after (falls back to just the remaining time in that case). */
+    private fun announceFlightProgress() {
+        if (!voiceAnnouncerEnabled) return
+        if (!controller.autopilotActive) return
+        val lat = controller.lat
+        val lon = controller.lon
+        LocationsDbHelper.nearestPlace(this, lat, lon) { place ->
+            if (!controller.autopilotActive) return@nearestPlace
+            val remainingM = controller.distanceToAutopilotTargetMeters() ?: return@nearestPlace
+            val speed = controller.lastEffectiveSpeedMps
+            val minutesLeft = if (speed > 1.0) (remainingM / speed / 60.0).toInt() else null
+            val areaTitle = place?.title
+            val text = when {
+                areaTitle != null && areaTitle != lastAnnouncedAreaTitle && minutesLeft != null ->
+                    getString(R.string.announce_over_area_with_time, areaTitle, minutesLeft)
+                areaTitle != null && areaTitle != lastAnnouncedAreaTitle ->
+                    getString(R.string.announce_over_area_only, areaTitle)
+                minutesLeft != null -> getString(R.string.announce_time_only, minutesLeft)
+                else -> null
+            }
+            if (areaTitle != null) lastAnnouncedAreaTitle = areaTitle
+            if (text != null) announce(text)
+        }
     }
 
     // ---- one-time onboarding ----
@@ -304,6 +370,7 @@ class MainActivity : AppCompatActivity() {
         val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
         val view = layoutInflater.inflate(R.layout.dialog_effects, null)
         val switchSound = view.findViewById<android.widget.Switch>(R.id.switchSound)
+        val switchVoiceAnnouncer = view.findViewById<android.widget.Switch>(R.id.switchVoiceAnnouncer)
         val radioWeather = view.findViewById<android.widget.RadioGroup>(R.id.radioWeather)
         val radioBaseLayer = view.findViewById<android.widget.RadioGroup>(R.id.radioBaseLayer)
         val layoutRainIntensity = view.findViewById<View>(R.id.layoutRainIntensity)
@@ -321,6 +388,13 @@ class MainActivity : AppCompatActivity() {
         switchSound.setOnCheckedChangeListener { _, isChecked ->
             prefs.edit().putBoolean("sound_enabled", isChecked).apply()
             updateEngineSound()
+        }
+
+        switchVoiceAnnouncer.isChecked = voiceAnnouncerEnabled
+        switchVoiceAnnouncer.setOnCheckedChangeListener { _, isChecked ->
+            voiceAnnouncerEnabled = isChecked
+            prefs.edit().putBoolean("voice_announcer_enabled", isChecked).apply()
+            if (!isChecked) flightAnnouncer?.stopSpeaking()
         }
 
         // "شفافية المطر": a volume-slider-style bar — starts at full/real rain and, as it's
@@ -629,6 +703,15 @@ class MainActivity : AppCompatActivity() {
                     localPointsQueryAccumulator = 0.0
                     updateLocalPointsOverlay()
                 }
+                if (controller.autopilotActive) {
+                    voiceAnnounceAccumulator += dt
+                    if (voiceAnnounceAccumulator >= 45.0) {
+                        voiceAnnounceAccumulator = 0.0
+                        announceFlightProgress()
+                    }
+                } else {
+                    voiceAnnounceAccumulator = 0.0
+                }
             }
             tickHandler.postDelayed(this, 50L)
         }
@@ -722,6 +805,12 @@ class MainActivity : AppCompatActivity() {
             controller.cancelOrbit()
             autopilotDestinationName = null
             autopilotBar.visibility = View.GONE
+            // The user cancelled manually rather than actually arriving — per the "عند الوصول"
+            // request, the save-as-video prompt is only for a real arrival, so a manual cancel
+            // just quietly throws away whatever was captured so far instead of asking anything.
+            discardFlightRecording()
+            voiceAnnounceAccumulator = 0.0
+            flightAnnouncer?.stopSpeaking()
         }
     }
 
@@ -1013,6 +1102,137 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Starts capturing a time-lapse of the upcoming autopilot flight — just periodic map-view
+     *  snapshots, no HUD/buttons, per سليم's own choice. Safe to call even if a previous
+     *  recording wasn't cleaned up; it's replaced. */
+    private fun startFlightRecording() {
+        flightRecorder?.discard()
+        flightRecorder = null
+        flightRecordingActive = true
+        scheduleNextFlightCapture()
+    }
+
+    private fun scheduleNextFlightCapture() {
+        if (!flightRecordingActive) return
+        tickHandler.postDelayed({
+            if (!flightRecordingActive) return@postDelayed
+            val map = maplibreMap
+            if (map != null) {
+                try {
+                    map.snapshot { bmp ->
+                        if (bmp != null && flightRecordingActive) {
+                            var recorder = flightRecorder
+                            if (recorder == null) {
+                                // Encode at half the captured resolution — plenty sharp for a
+                                // time-lapse and much cheaper to encode; width/height must be
+                                // even for the hardware encoder.
+                                val outW = (bmp.width / 2).let { it - (it % 2) }.coerceAtLeast(2)
+                                val outH = (bmp.height / 2).let { it - (it % 2) }.coerceAtLeast(2)
+                                val fresh = FlightRecorder(outW, outH, 20)
+                                recorder = if (fresh.start(cacheDir)) fresh else null
+                                flightRecorder = recorder
+                            }
+                            recorder?.addFrame(bmp)
+                        }
+                    }
+                } catch (_: Exception) {
+                    // Skip this capture tick rather than stop the whole flight over it.
+                }
+            }
+            scheduleNextFlightCapture()
+        }, flightCaptureIntervalMs)
+    }
+
+    /** Called on a real arrival: stops capturing, then — only if at least one frame was
+     *  actually recorded — asks whether to save the flight as a video or discard it. */
+    private fun finishFlightRecordingAndOfferSave(destinationLabel: String) {
+        flightRecordingActive = false
+        val recorder = flightRecorder
+        flightRecorder = null
+        if (recorder == null) return
+        AlertDialog.Builder(this, R.style.FlightSimDialogTheme)
+            .setTitle(R.string.arrival_title)
+            .setMessage(getString(R.string.arrival_message, destinationLabel))
+            .setPositiveButton(R.string.btn_save_video) { _, _ ->
+                Thread {
+                    val hadFrames = recorder.finish()
+                    val file = recorder.tempFile
+                    val savedUri = if (hadFrames && file != null && file.exists()) {
+                        saveFlightVideoToGallery(file)
+                    } else null
+                    runOnUiThread {
+                        Toast.makeText(
+                            this,
+                            if (savedUri != null) R.string.video_saved else R.string.video_save_failed,
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }.start()
+            }
+            .setNegativeButton(R.string.dialog_cancel) { _, _ ->
+                Thread { recorder.discard() }.start()
+            }
+            .setOnCancelListener {
+                Thread { recorder.discard() }.start()
+            }
+            .show()
+    }
+
+    /** Stops capturing and throws away whatever was recorded so far, without asking — for a
+     *  manual autopilot cancel, which isn't an arrival. */
+    private fun discardFlightRecording() {
+        flightRecordingActive = false
+        val recorder = flightRecorder
+        flightRecorder = null
+        if (recorder != null) Thread { recorder.discard() }.start()
+    }
+
+    /** Moves a finished flight-recording temp file into the device's shared video gallery,
+     *  under a "محاكي الطيران الدليلة" folder inside Movies, so the user can find/share it from
+     *  their normal gallery/files app afterwards. Returns the new Uri, or null on failure. */
+    private fun saveFlightVideoToGallery(sourceFile: java.io.File): android.net.Uri? {
+        val displayName = "dalilah_flight_${System.currentTimeMillis()}.mp4"
+        return try {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                val resolver = contentResolver
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.Video.Media.DISPLAY_NAME, displayName)
+                    put(android.provider.MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                    put(
+                        android.provider.MediaStore.Video.Media.RELATIVE_PATH,
+                        android.os.Environment.DIRECTORY_MOVIES + "/" + getString(R.string.video_folder_name)
+                    )
+                    put(android.provider.MediaStore.Video.Media.IS_PENDING, 1)
+                }
+                val uri = resolver.insert(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: return null
+                resolver.openOutputStream(uri)?.use { out ->
+                    sourceFile.inputStream().use { input -> input.copyTo(out) }
+                } ?: return null
+                values.clear()
+                values.put(android.provider.MediaStore.Video.Media.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+                sourceFile.delete()
+                uri
+            } else {
+                @Suppress("DEPRECATION")
+                val moviesDir = java.io.File(
+                    android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MOVIES),
+                    getString(R.string.video_folder_name)
+                ).apply { mkdirs() }
+                val destFile = java.io.File(moviesDir, displayName)
+                sourceFile.copyTo(destFile, overwrite = true)
+                sourceFile.delete()
+                android.media.MediaScannerConnection.scanFile(
+                    this, arrayOf(destFile.absolutePath), arrayOf("video/mp4"), null
+                )
+                android.net.Uri.fromFile(destFile)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun showTravelChoiceDialog(place: SearchPlace) {
         val distanceKm = haversineKm(controller.lat, controller.lon, place.lat, place.lon)
         val message = place.displayName + "\n\n" +
@@ -1026,9 +1246,25 @@ class MainActivity : AppCompatActivity() {
             }
             .setNeutralButton(R.string.dialog_travel_autopilot) { _, _ ->
                 autopilotDestinationName = place.displayName
+                val arrivalLabel = place.displayName.split(",").firstOrNull()?.trim() ?: place.displayName
+                // The previous destination (if any), captured before recordArrival() below
+                // overwrites it — used as the "من" origin in the departure announcement.
+                val originLabel = lastDestinationName
+                startFlightRecording()
+                lastAnnouncedAreaTitle = null
+                voiceAnnounceAccumulator = 0.0
+                announce(
+                    if (originLabel != null)
+                        getString(R.string.announce_departure_with_origin, originLabel, arrivalLabel)
+                    else
+                        getString(R.string.announce_departure_no_origin, arrivalLabel)
+                )
                 controller.startAutopilot(place.lat, place.lon) {
-                    // Arrived: nothing extra needed, controller already switched to hover.
+                    // Arrived: controller already switched to hover; stop capturing frames and
+                    // offer to save the time-lapse of the trip just flown.
                     autopilotDestinationName = null
+                    announce(getString(R.string.announce_arrival))
+                    finishFlightRecordingAndOfferSave(arrivalLabel)
                 }
                 recordArrival(place)
             }
@@ -1085,6 +1321,46 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    /** Stamps the app name + credit line onto the bottom of a shared snapshot, so the source
+     *  app is visible on the image itself — not just in the share-sheet caption text, which
+     *  apps like WhatsApp often drop or let the sender edit away. Draws on a mutable copy so
+     *  the original map snapshot bitmap is left untouched. */
+    private fun addShareWatermark(source: android.graphics.Bitmap): android.graphics.Bitmap {
+        val result = source.copy(android.graphics.Bitmap.Config.ARGB_8888, true)
+        val canvas = android.graphics.Canvas(result)
+        val w = result.width.toFloat()
+        val h = result.height.toFloat()
+
+        val titleSize = (w * 0.042f).coerceIn(28f, 56f)
+        val creditSize = titleSize * 0.62f
+        val padding = titleSize * 0.55f
+        val barHeight = titleSize + creditSize + padding * 2.2f
+
+        val barPaint = android.graphics.Paint().apply {
+            color = android.graphics.Color.argb(150, 0, 0, 0)
+        }
+        canvas.drawRect(0f, h - barHeight, w, h, barPaint)
+
+        val titlePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+            textSize = titleSize
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            textAlign = android.graphics.Paint.Align.CENTER
+        }
+        val creditPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.argb(230, 255, 255, 255)
+            textSize = creditSize
+            textAlign = android.graphics.Paint.Align.CENTER
+        }
+
+        val titleBaseline = h - barHeight + padding + titleSize * 0.8f
+        val creditBaseline = titleBaseline + creditSize * 1.25f
+        canvas.drawText(getString(R.string.app_name), w / 2f, titleBaseline, titlePaint)
+        canvas.drawText(getString(R.string.watermark_credit), w / 2f, creditBaseline, creditPaint)
+
+        return result
+    }
+
     /** Shares a snapshot of the current map view plus the current coordinates, via the normal
      *  Android share sheet — a quick way to show someone where you are in the simulator. */
     private fun shareCurrentView() {
@@ -1100,10 +1376,11 @@ class MainActivity : AppCompatActivity() {
                     return@snapshot
                 }
                 try {
+                    val watermarked = addShareWatermark(bitmap)
                     val dir = java.io.File(cacheDir, "shared").apply { mkdirs() }
                     val file = java.io.File(dir, "dalilah_${System.currentTimeMillis()}.jpg")
                     java.io.FileOutputStream(file).use { out ->
-                        bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out)
+                        watermarked.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, out)
                     }
                     val uri = androidx.core.content.FileProvider.getUriForFile(
                         this, "$packageName.fileprovider", file
@@ -1356,6 +1633,8 @@ class MainActivity : AppCompatActivity() {
         }
         soundPool?.release()
         soundPool = null
+        flightAnnouncer?.release()
+        flightAnnouncer = null
         mapView.onDestroy()
     }
     override fun onSaveInstanceState(outState: Bundle) {
