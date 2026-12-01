@@ -883,6 +883,120 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    // ===== «🌍 جولة عالمية»: معالم شهيرة جاهزة مسبقاً — جولة افتراضية تلقائية لكل معلم:
+    // تبدأ بمدار (orbit) كامل على ارتفاع يُظهر الموقع بأكمله، ثم تهبط وتطير عبر أبرز نقاطه
+    // الداخلية واحدة تلو الأخرى على ارتفاع أقرب، مع إعلان صوتي باسم كل نقطة عند الوصول إليها.
+    // كل إحداثي هنا مأخوذ حرفياً من صندوق معلومات (infobox) ويكيبيديا الخاص بذلك الموقع/المعلم
+    // بالذات (وليس تقديراً)، بناءً على طلب سليم الصريح. أي نقطة داخلية (رواق) لم يُعثر لها على
+    // إحداثي موثّق في مصدر رسمي حُذفت كلياً من القائمة بدلاً من تخمينها — راجع ملاحظة الرسالة
+    // المرفقة لمعرفة ما حُذف ولماذا بالتفصيل لكل معلم.
+    private data class WorldTourStop(val name: String, val lat: Double, val lon: Double)
+    private data class WorldTourPlace(
+        val name: String,
+        val lat: Double,
+        val lon: Double,
+        val overviewAltitudeM: Double,
+        val detailAltitudeM: Double,
+        val stops: List<WorldTourStop>
+    )
+
+    private val worldTourPlaces: List<WorldTourPlace> by lazy {
+        listOf(
+            // البتراء: الموقع العام + الخزنة والدير (مؤكدان من ويكيبيديا). السيق والمدافن
+            // الملكية لا تملك إحداثياً موثقاً في المصدر فحُذفا.
+            WorldTourPlace("سجل البتراء", 30.32861, 35.44194, 1800.0, 180.0, listOf(
+                WorldTourStop("الخزنة", 30.32208, 35.45154),
+                WorldTourStop("الدير", 30.33778, 35.43111)
+            )),
+            // جرش: لا توجد إحداثيات موثقة لقوس هادريان/الساحة البيضوية/المسرح الجنوبي/معبد
+            // أرتميس في المصدر، فتُركت جولة الموقع العام فقط دون نقاط داخلية.
+            WorldTourPlace("جرش", 32.28056, 35.89722, 1500.0, 160.0, listOf()),
+            // أهرامات الجيزة: الموقع العام + أبو الهول وكل هرم من الأهرامات الثلاثة، كلها
+            // مؤكدة من صناديق معلومات ويكيبيديا الخاصة بكل منها.
+            WorldTourPlace("أهرامات الجيزة", 29.97611, 31.13278, 2000.0, 200.0, listOf(
+                WorldTourStop("هرم خوفو", 29.97917, 31.13417),
+                WorldTourStop("هرم خفرع", 29.97611, 31.13083),
+                WorldTourStop("هرم منقرع", 29.97250, 31.12833),
+                WorldTourStop("أبو الهول", 29.97526, 31.13758)
+            )),
+            // بابل: لا توجد إحداثيات موثقة لبوابة عشتار (الموقع نفسه)، طريق الموكب، أو
+            // القصر الجنوبي في مقالة ويكيبيديا، فتُركت جولة الموقع العام فقط.
+            WorldTourPlace("حدائق بابل (آثار بابل)", 32.54250, 44.42111, 1600.0, 180.0, listOf()),
+            // تاج محل: لا يوجد إحداثي موثق للبوابة الكبرى، فتُركت جولة الموقع العام فقط.
+            WorldTourPlace("تاج محل (صرح ممتاز)", 27.17500, 78.04190, 1400.0, 150.0, listOf()),
+            // سور الصين (باداَلينغ): لا توجد إحداثيات موثقة للبرج الشمالي/الجنوبي، فتُركت
+            // جولة الموقع العام فقط.
+            WorldTourPlace("سور الصين العظيم", 40.35417, 116.00694, 1800.0, 200.0, listOf()),
+            // مدائن صالح (الحِجر): لا توجد إحداثيات موثقة لقصر الفريد أو جبل إثلب في المصدر،
+            // فتُركت جولة الموقع العام فقط.
+            WorldTourPlace("مدائن صالح (الحِجر)", 26.79167, 37.95278, 1600.0, 180.0, listOf()),
+            // أكبر الشلالات (أُضيفت بطلب سليم) — فقط النقاط الموثقة من ويكيبيديا:
+            WorldTourPlace("شلالات نياجرا", 43.07990, -79.07470, 1200.0, 160.0, listOf(
+                WorldTourStop("الشلال الحدوي (الكندي)", 43.07731, -79.07562)
+            )),
+            WorldTourPlace("شلالات فيكتوريا", -17.92444, 25.85667, 1200.0, 160.0, listOf(
+                WorldTourStop("جسر فيكتوريا فولز", -17.92833, 25.85722)
+            )),
+            WorldTourPlace("شلالات إيغواسو", -25.68667, -54.44472, 1200.0, 160.0, listOf(
+                WorldTourStop("جزيرة سان مارتين", -25.68750, -54.44222)
+            )),
+            WorldTourPlace("شلال أنجل (الأطول عالمياً)", 5.96750, -62.53556, 1400.0, 200.0, listOf()),
+            // المدرج الروماني في عمان: إحداثي مؤكد من صندوق معلومات ويكيبيديا؛ لا توجد نقاط
+            // داخلية فرعية موثقة للمدرج (الدرجات/المسرح كيان واحد)، فجولة الموقع العام فقط.
+            WorldTourPlace("المدرج الروماني - عمان", 31.951694, 35.939306, 900.0, 140.0, listOf())
+        )
+    }
+
+    private var worldTourRunning = false
+
+    private fun showWorldTourDialog() {
+        val view = layoutInflater.inflate(R.layout.dialog_search, null)
+        view.findViewById<View>(R.id.progressSearch).visibility = View.GONE
+        view.findViewById<EditText>(R.id.editQuery).visibility = View.GONE
+        val listResults = view.findViewById<ListView>(R.id.listResults)
+        listResults.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, worldTourPlaces.map { it.name })
+        val dialog = AlertDialog.Builder(this, R.style.FlightSimDialogTheme)
+            .setTitle("🌍 جولة عالمية")
+            .setView(view)
+            .setNegativeButton(R.string.dialog_cancel, null)
+            .create()
+        listResults.setOnItemClickListener { _, _, position, _ ->
+            dialog.dismiss()
+            worldTourPlaces.getOrNull(position)?.let { startWorldTour(it) }
+        }
+        dialog.show()
+    }
+
+    /** يبدأ الجولة الافتراضية: مدار كامل على ارتفاع عام فوق المعلم، ثم طيران عبر نقاطه الداخلية
+     *  واحدة تلو الأخرى على ارتفاع أقرب، مع إعلان صوتي باسم كل نقطة عند الوصول. */
+    private fun startWorldTour(place: WorldTourPlace) {
+        if (worldTourRunning) return
+        worldTourRunning = true
+        controller.cancelAutopilot()
+        controller.cancelOrbit()
+        controller.instantTravelTo(place.lat, place.lon)
+        announce("جولة افتراضية في " + place.name)
+        controller.startOrbit(place.lat, place.lon, place.overviewAltitudeM)
+        tickHandler.postDelayed({
+            controller.cancelOrbit()
+            runWorldTourStop(place, 0)
+        }, (controller.orbitFullRotationSeconds() * 1000).toLong())
+    }
+
+    private fun runWorldTourStop(place: WorldTourPlace, index: Int) {
+        if (!worldTourRunning) return
+        if (index >= place.stops.size) {
+            worldTourRunning = false
+            announce("انتهت الجولة الافتراضية في " + place.name)
+            return
+        }
+        val stop = place.stops[index]
+        controller.startAutopilot(stop.lat, stop.lon, place.detailAltitudeM) {
+            announce(stop.name)
+            tickHandler.postDelayed({ runWorldTourStop(place, index + 1) }, 1500L)
+        }
+    }
+
     private fun showFavoritesDialog() {
         val favorites = FavoritesStore.list(this)
 
@@ -913,6 +1027,7 @@ class MainActivity : AppCompatActivity() {
             )
             setOnClickListener { onClick() }
         }
+        actionsRow.addView(actionButton("🌍 جولة عالمية") { currentFavoritesDialog?.dismiss(); showWorldTourDialog() })
         actionsRow.addView(actionButton(getString(R.string.btn_recent_places)) { showRecentPlacesDialog() })
         actionsRow.addView(actionButton(getString(R.string.btn_export_favorites)) { exportFavorites() })
         actionsRow.addView(actionButton(getString(R.string.btn_import_favorites)) { importFavoritesLauncher.launch(arrayOf("*/*")) })

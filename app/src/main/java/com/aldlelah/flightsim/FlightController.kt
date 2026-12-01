@@ -42,10 +42,14 @@ class FlightController(
     private var autopilotTargetLat = 0.0
     private var autopilotTargetLon = 0.0
     private var onAutopilotArrived: (() -> Unit)? = null
+    // ارتفاع مخصّص لهذه الرحلة الآلية فقط (يستخدمه «جولة عالمية» للتحليق على ارتفاع أقرب/أبعد
+    // حسب المحطة) — إن تُرك null يسلك كما كان دائماً: يقترب تدريجياً من CRUISE_ALTITUDE_M.
+    private var autopilotCruiseAltitudeOverrideM: Double? = null
 
-    fun startAutopilot(targetLat: Double, targetLon: Double, onArrived: () -> Unit) {
+    fun startAutopilot(targetLat: Double, targetLon: Double, cruiseAltitudeOverrideM: Double? = null, onArrived: () -> Unit) {
         autopilotTargetLat = targetLat
         autopilotTargetLon = targetLon
+        autopilotCruiseAltitudeOverrideM = cruiseAltitudeOverrideM
         onAutopilotArrived = onArrived
         autopilotActive = true
     }
@@ -76,15 +80,23 @@ class FlightController(
     private var orbitCenterLat = 0.0
     private var orbitCenterLon = 0.0
     private var orbitAngleDeg = 0.0
+    // ارتفاع مدار مخصّص (يستخدمه «جولة عالمية» لعرض الموقع كاملاً من فوق قبل الاقتراب) — إن
+    // تُرك null يسلك كالسابق تماماً: الثابت الافتراضي ORBIT_ALTITUDE_M.
+    private var orbitAltitudeOverrideM: Double? = null
 
-    fun startOrbit(centerLat: Double, centerLon: Double) {
+    fun startOrbit(centerLat: Double, centerLon: Double, altitudeOverrideM: Double? = null) {
         autopilotActive = false
         orbitCenterLat = centerLat
         orbitCenterLon = centerLon
+        orbitAltitudeOverrideM = altitudeOverrideM
         // Start from whichever angle we're already roughly at, so the camera doesn't jump.
         orbitAngleDeg = bearingTo(centerLat, centerLon, lat, lon)
         orbitActive = true
     }
+
+    /** مدة الدورة الكاملة الواحدة (360°) حول المركز بالثواني، عند سرعة الدوران الحالية —
+     *  يستخدمها «جولة عالمية» لمعرفة متى تنتهي جولة واحدة وتنتقل للمرحلة التالية. */
+    fun orbitFullRotationSeconds(): Double = 360.0 / ORBIT_ANGULAR_SPEED_DEG_PER_SEC
 
     fun cancelOrbit() {
         orbitActive = false
@@ -98,7 +110,7 @@ class FlightController(
         val dLon = (ORBIT_RADIUS_M * sin(rad)) / (EARTH_RADIUS_M * cosLat)
         lat = orbitCenterLat + Math.toDegrees(dLat)
         lon = orbitCenterLon + Math.toDegrees(dLon)
-        altitudeM = ORBIT_ALTITUDE_M
+        altitudeM = orbitAltitudeOverrideM ?: ORBIT_ALTITUDE_M
         // Always face the center point being orbited, like a camera crane shot.
         bearingDeg = bearingTo(lat, lon, orbitCenterLat, orbitCenterLon).toFloat()
         lastEffectiveSpeedMps = 0.0
@@ -165,8 +177,9 @@ class FlightController(
         val desiredBearing = bearingTo(lat, lon, autopilotTargetLat, autopilotTargetLon)
         bearingDeg = turnToward(bearingDeg, desiredBearing, TURN_RATE_DEG_PER_SEC * 1.5 * dtSeconds)
 
-        // Ease altitude toward cruise height.
-        altitudeM += (CRUISE_ALTITUDE_M - altitudeM) * min(1.0, dtSeconds * 0.5)
+        // Ease altitude toward cruise height (أو الارتفاع المخصَّص لهذه الرحلة، إن وُجد).
+        val targetAlt = autopilotCruiseAltitudeOverrideM ?: CRUISE_ALTITUDE_M
+        altitudeM += (targetAlt - altitudeM) * min(1.0, dtSeconds * 0.5)
 
         // The user controls autopilot speed with the SAME speed slider as manual flight (not a
         // fixed automatic speed) — per سليم's feedback, a fixed very-high autopilot speed felt
