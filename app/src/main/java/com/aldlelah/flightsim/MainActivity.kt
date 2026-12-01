@@ -965,7 +965,7 @@ class MainActivity : AppCompatActivity() {
         view.findViewById<View>(R.id.progressSearch).visibility = View.GONE
         view.findViewById<EditText>(R.id.editQuery).visibility = View.GONE
         val listResults = view.findViewById<ListView>(R.id.listResults)
-        listResults.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, worldTourPlaces.map { it.name })
+        listResults.adapter = ArrayAdapter(this, R.layout.item_search_result, worldTourPlaces.map { it.name })
         val dialog = AlertDialog.Builder(this, R.style.FlightSimDialogTheme)
             .setTitle("🌍 جولة عالمية")
             .setView(view)
