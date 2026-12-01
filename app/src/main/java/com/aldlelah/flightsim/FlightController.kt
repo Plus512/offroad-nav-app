@@ -168,7 +168,16 @@ class FlightController(
         // Ease altitude toward cruise height.
         altitudeM += (CRUISE_ALTITUDE_M - altitudeM) * min(1.0, dtSeconds * 0.5)
 
-        val speedMps = AUTOPILOT_SPEED_MPS * altitudeSpeedScale() * min(1.0, distRemaining / 300.0 + 0.25)
+        // The user controls autopilot speed with the SAME speed slider as manual flight (not a
+        // fixed automatic speed) — per سليم's feedback, a fixed very-high autopilot speed felt
+        // "جنونية" (insane) with no way to slow down to actually look at an area, while a fixed
+        // low speed made a long trip take forever. speedFrac=0 still floors at
+        // AUTOPILOT_MIN_SPEED_MPS rather than fully stopping, so autopilot always makes some
+        // progress even if the user never touches the slider; dragging it up lets them blow
+        // through a stretch they don't care about, exactly like normal (non-autopilot) flight.
+        val autopilotTargetSpeed = AUTOPILOT_MIN_SPEED_MPS +
+            (AUTOPILOT_MAX_SPEED_MPS - AUTOPILOT_MIN_SPEED_MPS) * speedFrac
+        val speedMps = autopilotTargetSpeed * altitudeSpeedScale() * min(1.0, distRemaining / 300.0 + 0.25)
         lastEffectiveSpeedMps = speedMps
         moveForward(speedMps * dtSeconds)
     }
@@ -248,11 +257,14 @@ class FlightController(
         // scaled by altitudeSpeedScale() (×0.35 up to ×8 depending on current altitude), so
         // the actual top speed felt in-flight varies a lot with altitude.
         private const val MAX_SPEED_MPS = 130.0
-        // Sized so a 2000km autopilot trip takes roughly 5 minutes at cruise altitude's speed
-        // scaling (×2.667 at CRUISE_ALTITUDE_M=1200 ÷ SPEED_REFERENCE_ALTITUDE_M=450) — a plain
-        // doubling (170→340) still meant ~37 minutes for 2000km, which سليم said was still far
-        // too long; 2000km ÷ 300s ÷ 2.667 ≈ 2500 is the value that actually gets there.
-        private const val AUTOPILOT_SPEED_MPS = 2500.0
+        // Autopilot speed is now user-controlled by the same speed slider as manual flight (see
+        // updateAutopilot()), between these two bounds, rather than one fixed automatic value —
+        // a fixed 2500 m/s felt "insane" with no way to slow down, per سليم's feedback. MAX
+        // keeps the "blow through a boring stretch fast" ability a fixed high autopilot speed
+        // was originally meant to give (2000km ÷ 300s ÷ altitudeSpeedScale(2.667) ≈ 2500); MIN
+        // is a modest floor so autopilot still makes steady progress even at slider position 0.
+        private const val AUTOPILOT_MIN_SPEED_MPS = 60.0
+        private const val AUTOPILOT_MAX_SPEED_MPS = 2500.0
         private const val TURN_RATE_DEG_PER_SEC = 45.0
         private const val CLIMB_RATE_M_PER_SEC = 70.0
         // Keeps altitude from dropping into "blank imagery" territory — see MAX_ZOOM below.

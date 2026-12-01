@@ -58,6 +58,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var txtStatus: TextView
     private lateinit var autopilotBar: View
     private lateinit var txtAutopilot: TextView
+    private lateinit var seekSpeedBar: SeekBar
 
     private var searchResults: List<SearchPlace> = emptyList()
     private var autopilotDestinationName: String? = null
@@ -373,11 +374,6 @@ class MainActivity : AppCompatActivity() {
         val switchVoiceAnnouncer = view.findViewById<android.widget.Switch>(R.id.switchVoiceAnnouncer)
         val radioWeather = view.findViewById<android.widget.RadioGroup>(R.id.radioWeather)
         val radioBaseLayer = view.findViewById<android.widget.RadioGroup>(R.id.radioBaseLayer)
-        val layoutRainIntensity = view.findViewById<View>(R.id.layoutRainIntensity)
-        val seekRainIntensity = view.findViewById<android.widget.SeekBar>(R.id.seekRainIntensity)
-        val switchWindowGlass = view.findViewById<android.widget.Switch>(R.id.switchWindowGlass)
-        val layoutGlassIntensity = view.findViewById<View>(R.id.layoutGlassIntensity)
-        val seekGlassIntensity = view.findViewById<android.widget.SeekBar>(R.id.seekGlassIntensity)
 
         switchSound.isChecked = prefs.getBoolean("sound_enabled", true)
         // Apply immediately on toggle (not just when "إغلاق" is tapped): if the dialog is
@@ -397,66 +393,22 @@ class MainActivity : AppCompatActivity() {
             if (!isChecked) flightAnnouncer?.stopSpeaking()
         }
 
-        // "شفافية المطر": a volume-slider-style bar — starts at full/real rain and, as it's
-        // dragged down, fades the whole rain look (ceiling + streak texture + color wash
-        // together) out smoothly until nothing is left. The "button" that reveals it is
-        // picking مطر خفيف/ممطر in the weather list above (see radioWeather listener below),
-        // rather than a separate switch — it stays hidden for every non-rain weather choice.
-        seekRainIntensity.progress = (prefs.getFloat("rain_intensity", 1f) * 100).toInt()
-        seekRainIntensity.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(bar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
-                val value = progress / 100f
-                prefs.edit().putFloat("rain_intensity", value).apply()
-                weatherOverlay.rainIntensity = value
-            }
-            override fun onStartTrackingTouch(bar: android.widget.SeekBar?) {}
-            override fun onStopTrackingTouch(bar: android.widget.SeekBar?) {}
-        })
-
-        // "زجاج على النافذة": applied immediately like the sound switch above so dismissing
-        // the dialog any other way doesn't lose it. Turning it on reveals its own transparency
-        // slider below it, the same way selecting rain reveals the rain slider above.
-        switchWindowGlass.isChecked = prefs.getBoolean("window_glass_enabled", true)
-        layoutGlassIntensity.visibility = if (switchWindowGlass.isChecked) View.VISIBLE else View.GONE
-        switchWindowGlass.setOnCheckedChangeListener { _, isChecked ->
-            prefs.edit().putBoolean("window_glass_enabled", isChecked).apply()
-            weatherOverlay.glassEnabled = isChecked
-            layoutGlassIntensity.visibility = if (isChecked) View.VISIBLE else View.GONE
-        }
-
-        // "شفافية قطرات الزجاج": its own independent fade slider, same pattern as the rain one.
-        seekGlassIntensity.progress = (prefs.getFloat("glass_intensity", 1f) * 100).toInt()
-        seekGlassIntensity.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(bar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
-                val value = progress / 100f
-                prefs.edit().putFloat("glass_intensity", value).apply()
-                weatherOverlay.glassIntensity = value
-            }
-            override fun onStartTrackingTouch(bar: android.widget.SeekBar?) {}
-            override fun onStopTrackingTouch(bar: android.widget.SeekBar?) {}
-        })
-
         val currentBaseLayer = prefs.getString("base_layer", "satellite") ?: "satellite"
         radioBaseLayer.check(
             if (currentBaseLayer == "streets") R.id.radioBaseLayerStreets else R.id.radioBaseLayerSatellite
         )
 
+        // Weather list is now only مشمس/غيوم بيضاء/غيوم سوداء/ضباب — rain was removed per
+        // سليم's request, so an old saved "RAIN"/"HEAVY_RAIN" pref (from before this change)
+        // falls back to مشمس rather than matching no radio button at all.
         val currentWeather = prefs.getString("weather_mode", "CLEAR") ?: "CLEAR"
         val checkedWeatherId = when (currentWeather) {
             "WHITE_CLOUDS" -> R.id.radioWeatherWhiteClouds
             "DARK_CLOUDS" -> R.id.radioWeatherDarkClouds
-            "RAIN" -> R.id.radioWeatherRain
-            "HEAVY_RAIN" -> R.id.radioWeatherHeavyRain
             "FOG" -> R.id.radioWeatherFog
             else -> R.id.radioWeatherClear
         }
         radioWeather.check(checkedWeatherId)
-        layoutRainIntensity.visibility =
-            if (checkedWeatherId == R.id.radioWeatherRain || checkedWeatherId == R.id.radioWeatherHeavyRain) View.VISIBLE else View.GONE
-        radioWeather.setOnCheckedChangeListener { _, checkedId ->
-            layoutRainIntensity.visibility =
-                if (checkedId == R.id.radioWeatherRain || checkedId == R.id.radioWeatherHeavyRain) View.VISIBLE else View.GONE
-        }
 
         AlertDialog.Builder(this, R.style.FlightSimDialogTheme)
             .setTitle(R.string.effects_title)
@@ -465,8 +417,6 @@ class MainActivity : AppCompatActivity() {
                 val newWeather = when (radioWeather.checkedRadioButtonId) {
                     R.id.radioWeatherWhiteClouds -> "WHITE_CLOUDS"
                     R.id.radioWeatherDarkClouds -> "DARK_CLOUDS"
-                    R.id.radioWeatherRain -> "RAIN"
-                    R.id.radioWeatherHeavyRain -> "HEAVY_RAIN"
                     R.id.radioWeatherFog -> "FOG"
                     else -> "CLEAR"
                 }
@@ -507,7 +457,10 @@ class MainActivity : AppCompatActivity() {
             pool.setVolume(engineStreamId, 0f, 0f)
             return
         }
-        val speedFrac = if (controller.autopilotActive) 0.55f else controller.speedFrac
+        // Autopilot now actually follows the speed slider too (see FlightController.
+        // updateAutopilot()), so the engine sound can just use it directly in every mode
+        // instead of the old fixed 0.55 placeholder from when autopilot ignored the slider.
+        val speedFrac = controller.speedFrac
         val volume = (0.12f + speedFrac * 0.75f).coerceIn(0f, 1f)
         val rate = (0.75f + speedFrac * 0.85f).coerceIn(0.5f, 2.0f)
         pool.setVolume(engineStreamId, volume, volume)
@@ -761,7 +714,7 @@ class MainActivity : AppCompatActivity() {
         val btnRight = findViewById<Button>(R.id.btnTurnRight)
         val btnUp = findViewById<Button>(R.id.btnAltUp)
         val btnDown = findViewById<Button>(R.id.btnAltDown)
-        val seekSpeed = findViewById<SeekBar>(R.id.seekSpeed)
+        seekSpeedBar = findViewById(R.id.seekSpeed)
         val btnSearch = findViewById<ImageButton>(R.id.btnSearch)
         val btnFavorites = findViewById<ImageButton>(R.id.btnFavorites)
         val btnMyLocation = findViewById<ImageButton>(R.id.btnMyLocation)
@@ -778,7 +731,7 @@ class MainActivity : AppCompatActivity() {
         attachHoldSigned(btnDown, -1) { controller.altInput = it }
         attachHoldSigned(btnUp, +1) { controller.altInput = it }
 
-        seekSpeed.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+        seekSpeedBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 controller.speedFrac = progress / 100f
             }
@@ -1132,7 +1085,11 @@ class MainActivity : AppCompatActivity() {
                                 recorder = if (fresh.start(cacheDir)) fresh else null
                                 flightRecorder = recorder
                             }
-                            recorder?.addFrame(bmp)
+                            // Stamp the same app-name + credit watermark used on shared images onto
+                            // every captured frame, so the saved time-lapse video carries the same
+                            // signature — سليم reported the saved video had none at all, because this
+                            // call was missing (only shareCurrentView() used to call it).
+                            recorder?.addFrame(addShareWatermark(bmp))
                         }
                     }
                 } catch (_: Exception) {
@@ -1250,6 +1207,14 @@ class MainActivity : AppCompatActivity() {
                 // The previous destination (if any), captured before recordArrival() below
                 // overwrites it — used as the "من" origin in the departure announcement.
                 val originLabel = lastDestinationName
+                // Per سليم: engaging autopilot should start the flight at a sensible medium
+                // speed, with the slider itself moving to show that — not silently keep
+                // whatever position (often 0, "hover") the slider was left at from normal
+                // flight, which made autopilot look stuck/unresponsive at minimum speed. The
+                // user can still drag the slider up or down from here exactly as before;
+                // setting .progress fires the existing listener, which updates
+                // controller.speedFrac to match, so there's nothing else to sync.
+                seekSpeedBar.progress = 50
                 startFlightRecording()
                 lastAnnouncedAreaTitle = null
                 voiceAnnounceAccumulator = 0.0
