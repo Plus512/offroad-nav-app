@@ -36,6 +36,7 @@ import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import java.util.Locale
 import kotlin.math.cos
@@ -71,6 +72,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var txtLastDestInfo: TextView
 
     private var userLocationSource: GeoJsonSource? = null
+    private var localPointsSource: GeoJsonSource? = null
+    private var localPointsQueryAccumulator = 0.0
+    private var localPointsQueryInFlight = false
     private var pendingLocationListener: android.location.LocationListener? = null
     private var currentFavoritesDialog: AlertDialog? = null
     private var locationTimeoutRunnable: Runnable? = null
@@ -220,6 +224,35 @@ class MainActivity : AppCompatActivity() {
         nightSkyView.cityGlowStrength = nightSkyView.cityGlowStrength + (target - nightSkyView.cityGlowStrength) * 0.3f
     }
 
+    /** Refreshes the "الدليلة بلس" desert place-name dots/labels for whatever's currently in
+     *  view. Skipped below the layers' own min-zoom (nothing would be drawn anyway, so querying
+     *  412k rows for it would just waste battery) and while a previous query is still running,
+     *  so repeatedly panning fast can't pile up overlapping DB queries. */
+    private fun updateLocalPointsOverlay() {
+        val map = maplibreMap ?: return
+        val source = localPointsSource ?: return
+        if (map.cameraPosition.zoom < 11.0 || localPointsQueryInFlight) return
+        val bounds = try {
+            map.projection.visibleRegion.latLngBounds
+        } catch (_: Exception) {
+            return
+        }
+        localPointsQueryInFlight = true
+        LocationsDbHelper.pointsInBounds(
+            this,
+            minLat = bounds.latitudeSouth, maxLat = bounds.latitudeNorth,
+            minLon = bounds.longitudeWest, maxLon = bounds.longitudeEast
+        ) { places ->
+            localPointsQueryInFlight = false
+            val features = places.joinToString(",") { p ->
+                val safeTitle = p.title.replace("\"", "'")
+                "{\"type\":\"Feature\",\"properties\":{\"title\":\"$safeTitle\"}," +
+                    "\"geometry\":{\"type\":\"Point\",\"coordinates\":[${p.lon},${p.lat}]}}"
+            }
+            source.setGeoJson("{\"type\":\"FeatureCollection\",\"features\":[$features]}")
+        }
+    }
+
     // ---- weather: purely decorative, no real weather data — see WeatherOverlayView ----
     private fun updateWeatherOverlay() {
         val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
@@ -367,6 +400,26 @@ class MainActivity : AppCompatActivity() {
                 )
             )
 
+            // Named desert landmarks from the bundled "الدليلة بلس" database — name text only,
+            // no marker dot (matching how الدليلة بلس itself shows them), only drawn once zoomed
+            // in enough that showing ~hundreds of names at once stays readable rather than
+            // turning into solid clutter across the whole screen at a wide, zoomed-out view.
+            val localPointsSrc = GeoJsonSource("local-points-src", "{\"type\":\"FeatureCollection\",\"features\":[]}")
+            style.addSource(localPointsSrc)
+            localPointsSource = localPointsSrc
+            // Text color/size/halo copied from "الدليلة بلس"'s own label style (black bold
+            // text with a white outline, ~12.5sp) rather than inventing a new look.
+            style.addLayer(
+                SymbolLayer("local-points-label", "local-points-src").withProperties(
+                    PropertyFactory.textField(org.maplibre.android.style.expressions.Expression.get("title")),
+                    PropertyFactory.textSize(12.5f),
+                    PropertyFactory.textColor("#1A1A1A"),
+                    PropertyFactory.textHaloColor("#FFFFFF"),
+                    PropertyFactory.textHaloWidth(1.4f),
+                    PropertyFactory.textAllowOverlap(false)
+                ).also { it.setMinZoom(11f) }
+            )
+
             // We drive the camera ourselves every tick; scroll/rotate/tilt gestures stay on so
             // hovering (speed = 0) still lets the user freely drag the map around and look
             // around, like panning/orbiting in Google Earth's 3D view (synced back into our
@@ -501,6 +554,11 @@ class MainActivity : AppCompatActivity() {
                     cityGlowQueryAccumulator = 0.0
                     updateCityGlow()
                 }
+                localPointsQueryAccumulator += dt
+                if (localPointsQueryAccumulator >= 1.5) {
+                    localPointsQueryAccumulator = 0.0
+                    updateLocalPointsOverlay()
+                }
             }
             tickHandler.postDelayed(this, 50L)
         }
@@ -560,8 +618,10 @@ class MainActivity : AppCompatActivity() {
         val btnExit = findViewById<ImageButton>(R.id.btnExit)
         val btnCancelAutopilot = findViewById<Button>(R.id.btnCancelAutopilot)
 
-        attachHoldSigned(btnLeft, -1)
-        attachHoldSigned(btnRight, +1)
+        // Swapped per user feedback: the left button was visually turning the aircraft right
+        // and the right button left — reversed from what the arrows show.
+        attachHoldSigned(btnLeft, +1)
+        attachHoldSigned(btnRight, -1)
         attachHoldSigned(btnDown, -1) { controller.altInput = it }
         attachHoldSigned(btnUp, +1) { controller.altInput = it }
 
@@ -625,28 +685,64 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton(R.string.dialog_cancel, null)
             .create()
 
+        // Local (offline) results from the bundled desert place-names database and online
+        // (Nominatim) results answer at different speeds — the local DB is usually near-instant
+        // while the network call can take a second or more — so each is tracked separately and
+        // the combined, deduplicated list is rebuilt and redrawn whenever either one updates,
+        // instead of waiting for both before showing anything.
+        var localMatches: List<SearchPlace> = emptyList()
+        var onlineMatches: List<SearchPlace> = emptyList()
+        var onlineDone = false
+
+        fun isSameSpot(a: SearchPlace, b: SearchPlace) =
+            Math.abs(a.lat - b.lat) < 0.01 && Math.abs(a.lon - b.lon) < 0.01
+
+        fun redraw() {
+            val combined = localMatches + onlineMatches.filterNot { online ->
+                localMatches.any { isSameSpot(it, online) }
+            }
+            searchResults = combined
+            adapter.clear()
+            adapter.addAll(combined.map { it.displayName })
+            adapter.notifyDataSetChanged()
+            if (combined.isEmpty() && onlineDone) {
+                txtMsg.text = getString(R.string.search_no_results)
+                txtMsg.visibility = View.VISIBLE
+            } else {
+                txtMsg.visibility = View.GONE
+            }
+        }
+
         fun runSearch() {
             val q = editQuery.text.toString().trim()
             if (q.isEmpty()) return
             progress.visibility = View.VISIBLE
             txtMsg.visibility = View.GONE
+            localMatches = emptyList()
+            onlineMatches = emptyList()
+            onlineDone = false
+
+            LocationsDbHelper.search(this, q) { localPlaces ->
+                localMatches = localPlaces.map { SearchPlace(it.title, it.lat, it.lon) }
+                redraw()
+            }
+
             NominatimClient.search(
                 query = q,
                 onResult = { places ->
                     progress.visibility = View.GONE
-                    searchResults = places
-                    adapter.clear()
-                    adapter.addAll(places.map { it.displayName })
-                    adapter.notifyDataSetChanged()
-                    if (places.isEmpty()) {
-                        txtMsg.text = getString(R.string.search_no_results)
-                        txtMsg.visibility = View.VISIBLE
-                    }
+                    onlineMatches = places
+                    onlineDone = true
+                    redraw()
                 },
                 onError = {
                     progress.visibility = View.GONE
-                    txtMsg.text = getString(R.string.search_error)
-                    txtMsg.visibility = View.VISIBLE
+                    onlineDone = true
+                    redraw()
+                    if (searchResults.isEmpty()) {
+                        txtMsg.text = getString(R.string.search_error)
+                        txtMsg.visibility = View.VISIBLE
+                    }
                 }
             )
         }
