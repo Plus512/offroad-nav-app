@@ -75,6 +75,11 @@ class MainActivity : AppCompatActivity() {
     private var localPointsSource: GeoJsonSource? = null
     private var localPointsQueryAccumulator = 0.0
     private var localPointsQueryInFlight = false
+    // One-time on-screen diagnostic for the "names don't appear" report: shows exactly what the
+    // very first in-view query actually returned, so the next real-device test pins down whether
+    // the bundled database/query is the problem (shows "0 نتيجة") or the map layer/rendering is
+    // the problem (shows a real count but still no visible text) — without needing device logs.
+    private var localPointsDiagnosticShown = false
     private var pendingLocationListener: android.location.LocationListener? = null
     private var currentFavoritesDialog: AlertDialog? = null
     private var locationTimeoutRunnable: Runnable? = null
@@ -244,6 +249,14 @@ class MainActivity : AppCompatActivity() {
             minLon = bounds.longitudeWest, maxLon = bounds.longitudeEast
         ) { places ->
             localPointsQueryInFlight = false
+            if (!localPointsDiagnosticShown) {
+                localPointsDiagnosticShown = true
+                Toast.makeText(
+                    this,
+                    "تشخيص الأسماء: zoom=${"%.1f".format(map.cameraPosition.zoom)} — عدد النتائج=${places.size}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
             val features = places.joinToString(",") { p ->
                 val safeTitle = p.title.replace("\"", "'")
                 "{\"type\":\"Feature\",\"properties\":{\"title\":\"$safeTitle\"}," +
