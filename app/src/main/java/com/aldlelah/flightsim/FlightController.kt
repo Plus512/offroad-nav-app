@@ -83,12 +83,37 @@ class FlightController(
     // ارتفاع مدار مخصّص (يستخدمه «جولة عالمية» لعرض الموقع كاملاً من فوق قبل الاقتراب) — إن
     // تُرك null يسلك كالسابق تماماً: الثابت الافتراضي ORBIT_ALTITUDE_M.
     private var orbitAltitudeOverrideM: Double? = null
+    // نصف قطر مدار مخصّص (بالأمتار) — يستخدمه «جولة عالمية» لتضييق الدائرة حول معلم صغير
+    // (مبنى/نصب) بدل الثابت الافتراضي الواسع ORBIT_RADIUS_M المناسب لمواقع كبيرة. إن تُرك
+    // null يسلك كالسابق تماماً.
+    private var orbitRadiusOverrideM: Double? = null
+    // "تقريب أثناء الدوران": إن حُدّدت قيم نهاية (End) + مدة الانتقال، يضيّق المدار تدريجياً
+    // (ارتفاعاً ونصف قطر) من القيمة الابتدائية إلى القيمة النهائية خلال تلك المدة، بينما
+    // الكاميرا لا تتوقف عن الدوران الدائري حول البؤرة طوال الوقت — تُستخدم في «جولة عالمية»
+    // لإظهار الموقع كاملاً من فوق أولاً ثم الاقتراب التدريجي منه بنفس الحركة الدائرية.
+    private var orbitAltitudeEndM: Double? = null
+    private var orbitRadiusEndM: Double? = null
+    private var orbitZoomDurationSec: Double? = null
+    private var orbitElapsedSec: Double = 0.0
 
-    fun startOrbit(centerLat: Double, centerLon: Double, altitudeOverrideM: Double? = null) {
+    fun startOrbit(
+        centerLat: Double,
+        centerLon: Double,
+        altitudeOverrideM: Double? = null,
+        radiusOverrideM: Double? = null,
+        altitudeEndM: Double? = null,
+        radiusEndM: Double? = null,
+        zoomDurationSeconds: Double? = null
+    ) {
         autopilotActive = false
         orbitCenterLat = centerLat
         orbitCenterLon = centerLon
         orbitAltitudeOverrideM = altitudeOverrideM
+        orbitRadiusOverrideM = radiusOverrideM
+        orbitAltitudeEndM = altitudeEndM
+        orbitRadiusEndM = radiusEndM
+        orbitZoomDurationSec = zoomDurationSeconds
+        orbitElapsedSec = 0.0
         // Start from whichever angle we're already roughly at, so the camera doesn't jump.
         orbitAngleDeg = bearingTo(centerLat, centerLon, lat, lon)
         orbitActive = true
@@ -104,13 +129,23 @@ class FlightController(
 
     private fun updateOrbit(dtSeconds: Double) {
         orbitAngleDeg = (orbitAngleDeg + ORBIT_ANGULAR_SPEED_DEG_PER_SEC * dtSeconds) % 360.0
+        orbitElapsedSec += dtSeconds
+        val zoomDur = orbitZoomDurationSec
+        val zoomFrac = if (zoomDur != null && zoomDur > 0.0) (orbitElapsedSec / zoomDur).coerceIn(0.0, 1.0) else null
         val rad = Math.toRadians(orbitAngleDeg)
-        val dLat = (ORBIT_RADIUS_M * cos(rad)) / EARTH_RADIUS_M
+        val radiusStart = orbitRadiusOverrideM ?: ORBIT_RADIUS_M
+        val radiusM = if (zoomFrac != null && orbitRadiusEndM != null) {
+            radiusStart + (orbitRadiusEndM!! - radiusStart) * zoomFrac
+        } else radiusStart
+        val dLat = (radiusM * cos(rad)) / EARTH_RADIUS_M
         val cosLat = cos(Math.toRadians(orbitCenterLat)).coerceAtLeast(0.01)
-        val dLon = (ORBIT_RADIUS_M * sin(rad)) / (EARTH_RADIUS_M * cosLat)
+        val dLon = (radiusM * sin(rad)) / (EARTH_RADIUS_M * cosLat)
         lat = orbitCenterLat + Math.toDegrees(dLat)
         lon = orbitCenterLon + Math.toDegrees(dLon)
-        altitudeM = orbitAltitudeOverrideM ?: ORBIT_ALTITUDE_M
+        val altitudeStart = orbitAltitudeOverrideM ?: ORBIT_ALTITUDE_M
+        altitudeM = if (zoomFrac != null && orbitAltitudeEndM != null) {
+            altitudeStart + (orbitAltitudeEndM!! - altitudeStart) * zoomFrac
+        } else altitudeStart
         // Always face the center point being orbited, like a camera crane shot.
         bearingDeg = bearingTo(lat, lon, orbitCenterLat, orbitCenterLon).toFloat()
         lastEffectiveSpeedMps = 0.0

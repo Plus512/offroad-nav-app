@@ -236,9 +236,16 @@ class MainActivity : AppCompatActivity() {
     // ---- lighting: "تلقائي" follows the device clock, or the user can force a mode ----
     private fun updateNightOverlay() {
         // The lighting-mode picker was removed from the effects dialog — the day/dusk/night
-        // tint now always follows the real current time of day, with no manual override.
+        // tint follows the real current time of day, EXCEPT when the user explicitly chose
+        // "مشمس" (sunny/clear) in the weather settings: that choice means "make it look like
+        // full daylight regardless of the actual clock", so it forces day lighting and skips
+        // the night/dusk tint entirely — otherwise picking "sunny" at night still looked dark,
+        // which looked like a bug (weather and lighting are otherwise two independent systems).
+        val weatherIsSunny = getSharedPreferences("app_prefs", MODE_PRIVATE)
+            .getString("weather_mode", "CLEAR") == "CLEAR"
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         val effectiveMode = when {
+            weatherIsSunny -> "day"
             hour < 5 || hour >= 20 -> "night"
             (hour in 5..6) || (hour in 18..19) -> "dusk"
             else -> "day"
@@ -427,6 +434,10 @@ class MainActivity : AppCompatActivity() {
                 }
                 prefs.edit().putString("base_layer", newBaseLayer).apply()
                 updateWeatherOverlay()
+                // Sunny mode forces daylight lighting regardless of the real clock (see
+                // updateNightOverlay) — re-apply immediately so the change is visible without
+                // needing to leave and reopen the app.
+                updateNightOverlay()
                 updateBaseLayer()
             }
             .show()
@@ -904,16 +915,16 @@ class MainActivity : AppCompatActivity() {
         listOf(
             // البتراء: الموقع العام + الخزنة والدير (مؤكدان من ويكيبيديا). السيق والمدافن
             // الملكية لا تملك إحداثياً موثقاً في المصدر فحُذفا.
-            WorldTourPlace("سجل البتراء", 30.32861, 35.44194, 1800.0, 180.0, listOf(
+            WorldTourPlace("سجل البتراء", 30.32861, 35.44194, 420.0, 90.0, listOf(
                 WorldTourStop("الخزنة", 30.32208, 35.45154),
                 WorldTourStop("الدير", 30.33778, 35.43111)
             )),
             // جرش: لا توجد إحداثيات موثقة لقوس هادريان/الساحة البيضوية/المسرح الجنوبي/معبد
             // أرتميس في المصدر، فتُركت جولة الموقع العام فقط دون نقاط داخلية.
-            WorldTourPlace("جرش", 32.28056, 35.89722, 1500.0, 160.0, listOf()),
+            WorldTourPlace("جرش", 32.28056, 35.89722, 380.0, 90.0, listOf()),
             // أهرامات الجيزة: الموقع العام + أبو الهول وكل هرم من الأهرامات الثلاثة، كلها
             // مؤكدة من صناديق معلومات ويكيبيديا الخاصة بكل منها.
-            WorldTourPlace("أهرامات الجيزة", 29.97611, 31.13278, 2000.0, 200.0, listOf(
+            WorldTourPlace("أهرامات الجيزة", 29.97611, 31.13278, 450.0, 100.0, listOf(
                 WorldTourStop("هرم خوفو", 29.97917, 31.13417),
                 WorldTourStop("هرم خفرع", 29.97611, 31.13083),
                 WorldTourStop("هرم منقرع", 29.97250, 31.12833),
@@ -921,29 +932,29 @@ class MainActivity : AppCompatActivity() {
             )),
             // بابل: لا توجد إحداثيات موثقة لبوابة عشتار (الموقع نفسه)، طريق الموكب، أو
             // القصر الجنوبي في مقالة ويكيبيديا، فتُركت جولة الموقع العام فقط.
-            WorldTourPlace("حدائق بابل (آثار بابل)", 32.54250, 44.42111, 1600.0, 180.0, listOf()),
+            WorldTourPlace("حدائق بابل (آثار بابل)", 32.54250, 44.42111, 400.0, 90.0, listOf()),
             // تاج محل: لا يوجد إحداثي موثق للبوابة الكبرى، فتُركت جولة الموقع العام فقط.
-            WorldTourPlace("تاج محل (صرح ممتاز)", 27.17500, 78.04190, 1400.0, 150.0, listOf()),
+            WorldTourPlace("تاج محل (صرح ممتاز)", 27.17500, 78.04190, 350.0, 80.0, listOf()),
             // سور الصين (باداَلينغ): لا توجد إحداثيات موثقة للبرج الشمالي/الجنوبي، فتُركت
             // جولة الموقع العام فقط.
-            WorldTourPlace("سور الصين العظيم", 40.35417, 116.00694, 1800.0, 200.0, listOf()),
+            WorldTourPlace("سور الصين العظيم", 40.35417, 116.00694, 400.0, 90.0, listOf()),
             // مدائن صالح (الحِجر): لا توجد إحداثيات موثقة لقصر الفريد أو جبل إثلب في المصدر،
             // فتُركت جولة الموقع العام فقط.
-            WorldTourPlace("مدائن صالح (الحِجر)", 26.79167, 37.95278, 1600.0, 180.0, listOf()),
+            WorldTourPlace("مدائن صالح (الحِجر)", 26.79167, 37.95278, 400.0, 90.0, listOf()),
             // أكبر الشلالات (أُضيفت بطلب سليم) — فقط النقاط الموثقة من ويكيبيديا:
-            WorldTourPlace("شلالات نياجرا", 43.07990, -79.07470, 1200.0, 160.0, listOf(
+            WorldTourPlace("شلالات نياجرا", 43.07990, -79.07470, 350.0, 85.0, listOf(
                 WorldTourStop("الشلال الحدوي (الكندي)", 43.07731, -79.07562)
             )),
-            WorldTourPlace("شلالات فيكتوريا", -17.92444, 25.85667, 1200.0, 160.0, listOf(
+            WorldTourPlace("شلالات فيكتوريا", -17.92444, 25.85667, 350.0, 85.0, listOf(
                 WorldTourStop("جسر فيكتوريا فولز", -17.92833, 25.85722)
             )),
-            WorldTourPlace("شلالات إيغواسو", -25.68667, -54.44472, 1200.0, 160.0, listOf(
+            WorldTourPlace("شلالات إيغواسو", -25.68667, -54.44472, 350.0, 85.0, listOf(
                 WorldTourStop("جزيرة سان مارتين", -25.68750, -54.44222)
             )),
-            WorldTourPlace("شلال أنجل (الأطول عالمياً)", 5.96750, -62.53556, 1400.0, 200.0, listOf()),
+            WorldTourPlace("شلال أنجل (الأطول عالمياً)", 5.96750, -62.53556, 400.0, 90.0, listOf()),
             // المدرج الروماني في عمان: إحداثي مؤكد من صندوق معلومات ويكيبيديا؛ لا توجد نقاط
             // داخلية فرعية موثقة للمدرج (الدرجات/المسرح كيان واحد)، فجولة الموقع العام فقط.
-            WorldTourPlace("المدرج الروماني - عمان", 31.951694, 35.939306, 900.0, 140.0, listOf())
+            WorldTourPlace("المدرج الروماني - عمان", 31.951694, 35.939306, 300.0, 70.0, listOf())
         )
     }
 
@@ -976,7 +987,21 @@ class MainActivity : AppCompatActivity() {
         controller.cancelOrbit()
         controller.instantTravelTo(place.lat, place.lon)
         announce("جولة افتراضية في " + place.name)
-        controller.startOrbit(place.lat, place.lon, place.overviewAltitudeM)
+        // دوران دائري واحد مستمر حول بؤرة الموقع: يبدأ واسعاً ومرتفعاً (يُظهر الموقع كاملاً من
+        // فوق) ثم يضيق ويقترب تدريجياً (زوم) خلال نفس الدورة الدائرية بالضبط كما طلب سليم —
+        // وليس قفزة مفاجئة من ارتفاع لآخر. القيمتان الواسعتان (الارتفاع ×2.2 ونصف قطر 600م)
+        // عامّتان لكل المواقع؛ القيمتان الضيقتان (overviewAltitudeM المضبوط لكل معلم، ونصف
+        // قطر 180م) هما نفس "ارتفاع العرض العام" الذي كان يُستخدم سابقاً كقيمة ثابتة واحدة.
+        val wideAltitudeM = place.overviewAltitudeM * 2.2
+        val wideRadiusM = 600.0
+        controller.startOrbit(
+            place.lat, place.lon,
+            altitudeOverrideM = wideAltitudeM,
+            radiusOverrideM = wideRadiusM,
+            altitudeEndM = place.overviewAltitudeM,
+            radiusEndM = 180.0,
+            zoomDurationSeconds = controller.orbitFullRotationSeconds()
+        )
         tickHandler.postDelayed({
             controller.cancelOrbit()
             runWorldTourStop(place, 0)
