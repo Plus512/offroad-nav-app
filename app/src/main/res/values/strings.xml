@@ -51,6 +51,9 @@
     <string name="weather_rain">مطر خفيف</string>
     <string name="weather_heavy_rain">ممطر</string>
     <string name="weather_fog">ضباب</string>
+    <string name="label_rain_intensity">شفافية المطر</string>
+    <string name="label_window_glass">زجاج على النافذة</string>
+    <string name="label_glass_intensity">شفافية قطرات الزجاج</string>
     <string name="btn_close">إغلاق</string>
     <string name="btn_add_favorite">أضف للمفضلة</string>
     <string name="btn_go_here">اذهب إلى هنا</string>

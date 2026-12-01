@@ -276,6 +276,9 @@ class MainActivity : AppCompatActivity() {
             WeatherOverlayView.Mode.CLEAR
         }
         weatherOverlay.mode = mode
+        weatherOverlay.rainIntensity = prefs.getFloat("rain_intensity", 1f)
+        weatherOverlay.glassEnabled = prefs.getBoolean("window_glass_enabled", true)
+        weatherOverlay.glassIntensity = prefs.getFloat("glass_intensity", 1f)
         weatherOverlay.visibility = if (mode == WeatherOverlayView.Mode.CLEAR) View.GONE else View.VISIBLE
     }
 
@@ -303,6 +306,11 @@ class MainActivity : AppCompatActivity() {
         val switchSound = view.findViewById<android.widget.Switch>(R.id.switchSound)
         val radioWeather = view.findViewById<android.widget.RadioGroup>(R.id.radioWeather)
         val radioBaseLayer = view.findViewById<android.widget.RadioGroup>(R.id.radioBaseLayer)
+        val layoutRainIntensity = view.findViewById<View>(R.id.layoutRainIntensity)
+        val seekRainIntensity = view.findViewById<android.widget.SeekBar>(R.id.seekRainIntensity)
+        val switchWindowGlass = view.findViewById<android.widget.Switch>(R.id.switchWindowGlass)
+        val layoutGlassIntensity = view.findViewById<View>(R.id.layoutGlassIntensity)
+        val seekGlassIntensity = view.findViewById<android.widget.SeekBar>(R.id.seekGlassIntensity)
 
         switchSound.isChecked = prefs.getBoolean("sound_enabled", true)
         // Apply immediately on toggle (not just when "إغلاق" is tapped): if the dialog is
@@ -314,6 +322,45 @@ class MainActivity : AppCompatActivity() {
             prefs.edit().putBoolean("sound_enabled", isChecked).apply()
             updateEngineSound()
         }
+
+        // "شفافية المطر": a volume-slider-style bar — starts at full/real rain and, as it's
+        // dragged down, fades the whole rain look (ceiling + streak texture + color wash
+        // together) out smoothly until nothing is left. The "button" that reveals it is
+        // picking مطر خفيف/ممطر in the weather list above (see radioWeather listener below),
+        // rather than a separate switch — it stays hidden for every non-rain weather choice.
+        seekRainIntensity.progress = (prefs.getFloat("rain_intensity", 1f) * 100).toInt()
+        seekRainIntensity.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                val value = progress / 100f
+                prefs.edit().putFloat("rain_intensity", value).apply()
+                weatherOverlay.rainIntensity = value
+            }
+            override fun onStartTrackingTouch(bar: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(bar: android.widget.SeekBar?) {}
+        })
+
+        // "زجاج على النافذة": applied immediately like the sound switch above so dismissing
+        // the dialog any other way doesn't lose it. Turning it on reveals its own transparency
+        // slider below it, the same way selecting rain reveals the rain slider above.
+        switchWindowGlass.isChecked = prefs.getBoolean("window_glass_enabled", true)
+        layoutGlassIntensity.visibility = if (switchWindowGlass.isChecked) View.VISIBLE else View.GONE
+        switchWindowGlass.setOnCheckedChangeListener { _, isChecked ->
+            prefs.edit().putBoolean("window_glass_enabled", isChecked).apply()
+            weatherOverlay.glassEnabled = isChecked
+            layoutGlassIntensity.visibility = if (isChecked) View.VISIBLE else View.GONE
+        }
+
+        // "شفافية قطرات الزجاج": its own independent fade slider, same pattern as the rain one.
+        seekGlassIntensity.progress = (prefs.getFloat("glass_intensity", 1f) * 100).toInt()
+        seekGlassIntensity.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                val value = progress / 100f
+                prefs.edit().putFloat("glass_intensity", value).apply()
+                weatherOverlay.glassIntensity = value
+            }
+            override fun onStartTrackingTouch(bar: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(bar: android.widget.SeekBar?) {}
+        })
 
         val currentBaseLayer = prefs.getString("base_layer", "satellite") ?: "satellite"
         radioBaseLayer.check(
@@ -330,6 +377,12 @@ class MainActivity : AppCompatActivity() {
             else -> R.id.radioWeatherClear
         }
         radioWeather.check(checkedWeatherId)
+        layoutRainIntensity.visibility =
+            if (checkedWeatherId == R.id.radioWeatherRain || checkedWeatherId == R.id.radioWeatherHeavyRain) View.VISIBLE else View.GONE
+        radioWeather.setOnCheckedChangeListener { _, checkedId ->
+            layoutRainIntensity.visibility =
+                if (checkedId == R.id.radioWeatherRain || checkedId == R.id.radioWeatherHeavyRain) View.VISIBLE else View.GONE
+        }
 
         AlertDialog.Builder(this, R.style.FlightSimDialogTheme)
             .setTitle(R.string.effects_title)

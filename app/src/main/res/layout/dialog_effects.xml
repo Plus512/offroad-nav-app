@@ -126,4 +126,76 @@
             android:textColor="@color/hud_text" />
     </RadioGroup>
 
+    <!-- Visible only while a rain weather mode (مطر خفيف/ممطر) is selected — selecting rain
+         is the "button", and this slider appears once it's "on", instead of always showing. -->
+    <LinearLayout
+        android:id="@+id/layoutRainIntensity"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="@string/label_rain_intensity"
+            android:textColor="@color/hud_text"
+            android:fontFamily="monospace"
+            android:textSize="15sp" />
+
+        <SeekBar
+            android:id="@+id/seekRainIntensity"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="100" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/label_window_glass"
+            android:textColor="@color/hud_text"
+            android:fontFamily="monospace"
+            android:textSize="15sp" />
+
+        <Switch
+            android:id="@+id/switchWindowGlass"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content" />
+    </LinearLayout>
+
+    <!-- Visible only while "زجاج على النافذة" is switched on — same pattern as the rain
+         slider above: the button reveals the slider, instead of it always showing. -->
+    <LinearLayout
+        android:id="@+id/layoutGlassIntensity"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="@string/label_glass_intensity"
+            android:textColor="@color/hud_text"
+            android:fontFamily="monospace"
+            android:textSize="15sp" />
+
+        <SeekBar
+            android:id="@+id/seekGlassIntensity"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="100" />
+    </LinearLayout>
+
 </LinearLayout>
