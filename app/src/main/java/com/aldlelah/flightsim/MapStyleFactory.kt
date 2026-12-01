@@ -13,6 +13,7 @@ object MapStyleFactory {
     {
       "version": 8,
       "name": "aldlelah-flight-sim",
+      "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
       "sources": {
         "esri-satellite": {
           "type": "raster",

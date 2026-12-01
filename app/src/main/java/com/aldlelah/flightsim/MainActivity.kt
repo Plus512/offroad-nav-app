@@ -412,6 +412,10 @@ class MainActivity : AppCompatActivity() {
             style.addLayer(
                 SymbolLayer("local-points-label", "local-points-src").withProperties(
                     PropertyFactory.textField(org.maplibre.android.style.expressions.Expression.get("title")),
+                    // Text needs a font that the "glyphs" server above actually has and that
+                    // covers Arabic — "Noto Sans Bold" is the one standard open glyph sets
+                    // (including OpenFreeMap's) reliably ship with Arabic coverage.
+                    PropertyFactory.textFont(arrayOf("Noto Sans Bold")),
                     PropertyFactory.textSize(12.5f),
                     PropertyFactory.textColor("#1A1A1A"),
                     PropertyFactory.textHaloColor("#FFFFFF"),
