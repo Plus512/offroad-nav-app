@@ -19,7 +19,7 @@ class WeatherOverlayView @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null
 ) : View(context, attrs) {
 
-    enum class Mode { CLEAR, WHITE_CLOUDS, DARK_CLOUDS, RAIN, FOG }
+    enum class Mode { CLEAR, WHITE_CLOUDS, DARK_CLOUDS, RAIN, HEAVY_RAIN, FOG }
 
     var mode: Mode = Mode.CLEAR
         set(value) {
@@ -33,6 +33,7 @@ class WeatherOverlayView @JvmOverloads constructor(
     }
     private val fogPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val overcastPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val chromaPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     // Fixed per-drop randomness (seeded, so the pattern is stable frame to frame — only the
     // fall position animates) so rain reads as natural droplets rather than a mechanical grid.
@@ -46,6 +47,21 @@ class WeatherOverlayView @JvmOverloads constructor(
                 lenScale = 0.6f + rnd.nextFloat() * 0.9f,
                 alpha = 70 + rnd.nextInt(90),
                 speed = 0.8f + rnd.nextFloat() * 0.6f
+            )
+        }
+    }
+
+    // "ممطر" (heavy/full rain): noticeably denser, longer, faster-falling drops than the
+    // light-rain mode above, with its own seed so the pattern still reads as natural.
+    private val heavyDrops: List<Drop> by lazy {
+        val rnd = java.util.Random(99)
+        List(220) {
+            Drop(
+                xFrac = rnd.nextFloat(),
+                rowOffset = rnd.nextFloat(),
+                lenScale = 0.9f + rnd.nextFloat() * 1.3f,
+                alpha = 110 + rnd.nextInt(110),
+                speed = 1.3f + rnd.nextFloat() * 0.9f
             )
         }
     }
@@ -64,7 +80,7 @@ class WeatherOverlayView @JvmOverloads constructor(
      * fly, giving a sense of passing over/through them instead of a frozen watermark.
      */
     fun tick(speedMps: Double, dtSeconds: Double) {
-        if (mode != Mode.WHITE_CLOUDS && mode != Mode.DARK_CLOUDS && mode != Mode.RAIN) return
+        if (mode != Mode.WHITE_CLOUDS && mode != Mode.DARK_CLOUDS && mode != Mode.RAIN && mode != Mode.HEAVY_RAIN) return
         val ambientDrift = 0.006 // a little motion even while hovering, like real wind
         val speedDrift = (speedMps * 0.0030).coerceAtMost(0.5)
         phase += ((ambientDrift + speedDrift) * dtSeconds).toFloat()
@@ -80,8 +96,14 @@ class WeatherOverlayView @JvmOverloads constructor(
             Mode.WHITE_CLOUDS -> drawClouds(canvas, dark = false)
             Mode.DARK_CLOUDS -> drawClouds(canvas, dark = true)
             Mode.RAIN -> {
-                drawOvercastCeiling(canvas)
-                drawRain(canvas)
+                drawOvercastCeiling(canvas, dark = false)
+                drawRain(canvas, drops, strengthAlpha = 70)
+                drawRainChroma(canvas, strength = 0.35f)
+            }
+            Mode.HEAVY_RAIN -> {
+                drawOvercastCeiling(canvas, dark = true)
+                drawRain(canvas, heavyDrops, strengthAlpha = 60)
+                drawRainChroma(canvas, strength = 0.65f)
             }
             Mode.FOG -> drawFog(canvas)
         }
@@ -112,33 +134,48 @@ class WeatherOverlayView @JvmOverloads constructor(
     }
 
     /** A soft darkening wash across the upper part of the screen — an overcast sky ceiling,
-     *  instead of a few isolated cloud puffs that read as blurry blobs rather than cover. */
-    private fun drawOvercastCeiling(canvas: Canvas) {
+     *  instead of a few isolated cloud puffs that read as blurry blobs rather than cover.
+     *  [dark] gives "ممطر" (heavy rain) a noticeably gloomier ceiling than light rain. */
+    private fun drawOvercastCeiling(canvas: Canvas, dark: Boolean) {
         val w = width.toFloat()
         val h = height.toFloat()
+        val topColor = if (dark) Color.argb(195, 40, 44, 52) else Color.argb(150, 60, 66, 76)
+        val bottomColor = if (dark) Color.argb(30, 40, 44, 52) else Color.argb(0, 60, 66, 76)
         overcastPaint.shader = LinearGradient(
-            0f, 0f, 0f, h * 0.65f,
-            Color.argb(150, 60, 66, 76), Color.argb(0, 60, 66, 76),
+            0f, 0f, 0f, h * (if (dark) 0.8f else 0.65f),
+            topColor, bottomColor,
             Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, 0f, w, h, overcastPaint)
     }
 
-    private fun drawRain(canvas: Canvas) {
+    private fun drawRain(canvas: Canvas, dropList: List<Drop>, strengthAlpha: Int) {
         val w = width.toFloat()
         val h = height.toFloat()
         val baseLen = h * 0.05f
         // Rain falls at a slight slant, like it's being blown rather than perfectly vertical.
         val slantX = w * 0.02f
-        for (d in drops) {
+        for (d in dropList) {
             val len = baseLen * d.lenScale
             val yPhase = (phase * 5f * d.speed + d.rowOffset) % 1f
             val y = yPhase * (h + len) - len
             val x = d.xFrac * w
-            rainPaint.color = Color.argb(d.alpha, 215, 232, 255)
+            rainPaint.color = Color.argb((d.alpha * (strengthAlpha / 70f)).toInt().coerceIn(0, 255), 215, 232, 255)
             rainPaint.strokeWidth = 2.2f + d.lenScale * 1.3f
             canvas.drawLine(x - slantX, y, x, y + len, rainPaint)
         }
+    }
+
+    /** "كروما المطر" — a cool blue-grey color wash over the whole frame, the way real overcast
+     *  rainy daylight desaturates and cools everything it falls on. [strength] (0..1) scales how
+     *  strong the tint reads, so heavy rain feels noticeably gloomier than light rain. */
+    private fun drawRainChroma(canvas: Canvas, strength: Float) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val alpha = (55 * strength).toInt().coerceIn(0, 255)
+        chromaPaint.shader = null
+        chromaPaint.color = Color.argb(alpha, 70, 90, 110)
+        canvas.drawRect(0f, 0f, w, h, chromaPaint)
     }
 
     private fun drawFog(canvas: Canvas) {

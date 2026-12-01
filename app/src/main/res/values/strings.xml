@@ -34,6 +34,9 @@
     <string name="already_in_favorites">هذا الموقع محفوظ مسبقًا</string>
     <string name="remove_favorite_title">إزالة من المفضلة؟</string>
     <string name="btn_remove">إزالة</string>
+    <string name="edit_favorite_title">تعديل اسم الموقع</string>
+    <string name="btn_save">حفظ</string>
+    <string name="favorite_renamed">تم تعديل الاسم</string>
 
     <string name="btn_effects">التأثيرات</string>
     <string name="effects_title">التأثيرات والإعدادات</string>
@@ -41,16 +44,12 @@
     <string name="label_base_layer">قاعدة الخريطة</string>
     <string name="base_layer_satellite">صورة الأقمار الصناعية</string>
     <string name="base_layer_streets">خريطة الشوارع (بدون سحاب)</string>
-    <string name="label_lighting">الإضاءة</string>
-    <string name="lighting_auto">تلقائي (حسب الوقت)</string>
-    <string name="lighting_day">نهار دائم</string>
-    <string name="lighting_dusk">مسائي (تعتيم خفيف)</string>
-    <string name="lighting_night">ليل دامس</string>
     <string name="label_weather">الطقس</string>
     <string name="weather_clear">مشمس</string>
     <string name="weather_white_clouds">غيوم بيضاء</string>
     <string name="weather_dark_clouds">غيوم سوداء</string>
     <string name="weather_rain">مطر خفيف</string>
+    <string name="weather_heavy_rain">ممطر</string>
     <string name="weather_fog">ضباب</string>
     <string name="btn_close">إغلاق</string>
     <string name="btn_add_favorite">أضف للمفضلة</string>

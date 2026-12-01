@@ -43,6 +43,17 @@ object FavoritesStore {
         save(context, current)
     }
 
+    /** Lets the user give a saved favorite a clearer name than whatever it was first saved
+     *  under (a search result's full raw address, a reverse-geocoded area name, etc). */
+    fun rename(context: Context, place: FavoritePlace, newName: String) {
+        val trimmed = newName.trim()
+        if (trimmed.isEmpty()) return
+        val current = list(context).map {
+            if (isSameSpot(it.lat, it.lon, place.lat, place.lon)) it.copy(name = trimmed) else it
+        }
+        save(context, current)
+    }
+
     private fun isSameSpot(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Boolean =
         Math.abs(lat1 - lat2) < 0.0005 && Math.abs(lon1 - lon2) < 0.0005
 

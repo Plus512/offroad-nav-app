@@ -64,56 +64,6 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="20dp"
-        android:text="@string/label_lighting"
-        android:textColor="@color/hud_cyan"
-        android:fontFamily="monospace"
-        android:textStyle="bold"
-        android:textSize="14sp" />
-
-    <RadioGroup
-        android:id="@+id/radioLighting"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:orientation="vertical">
-
-        <RadioButton
-            android:id="@+id/radioLightingAuto"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/lighting_auto"
-            android:fontFamily="monospace"
-            android:textColor="@color/hud_text" />
-
-        <RadioButton
-            android:id="@+id/radioLightingDay"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/lighting_day"
-            android:fontFamily="monospace"
-            android:textColor="@color/hud_text" />
-
-        <RadioButton
-            android:id="@+id/radioLightingDusk"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/lighting_dusk"
-            android:fontFamily="monospace"
-            android:textColor="@color/hud_text" />
-
-        <RadioButton
-            android:id="@+id/radioLightingNight"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/lighting_night"
-            android:fontFamily="monospace"
-            android:textColor="@color/hud_text" />
-    </RadioGroup>
-
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="20dp"
         android:text="@string/label_weather"
         android:textColor="@color/hud_cyan"
         android:fontFamily="monospace"
@@ -156,6 +106,14 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/weather_rain"
+            android:fontFamily="monospace"
+            android:textColor="@color/hud_text" />
+
+        <RadioButton
+            android:id="@+id/radioWeatherHeavyRain"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/weather_heavy_rain"
             android:fontFamily="monospace"
             android:textColor="@color/hud_text" />
 

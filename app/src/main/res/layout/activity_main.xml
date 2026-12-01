@@ -254,8 +254,8 @@
 
                 <Button
                     android:id="@+id/btnTurnLeft"
-                    android:layout_width="64dp"
-                    android:layout_height="64dp"
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
                     android:minWidth="0dp"
                     android:minHeight="0dp"
                     android:padding="0dp"
@@ -268,13 +268,13 @@
                     android:background="@drawable/bg_circle_button"
                     android:text="◄"
                     android:textColor="@color/button_arrow_text"
-                    android:textSize="20sp" />
+                    android:textSize="14sp" />
 
                 <Button
                     android:id="@+id/btnTurnRight"
-                    android:layout_width="64dp"
-                    android:layout_height="64dp"
-                    android:layout_marginStart="10dp"
+                    android:layout_width="42dp"
+                    android:layout_height="42dp"
+                    android:layout_marginStart="4dp"
                     android:minWidth="0dp"
                     android:minHeight="0dp"
                     android:padding="0dp"
@@ -287,7 +287,7 @@
                     android:background="@drawable/bg_circle_button"
                     android:text="►"
                     android:textColor="@color/button_arrow_text"
-                    android:textSize="20sp" />
+                    android:textSize="14sp" />
             </LinearLayout>
 
             <!-- speed slider -->
@@ -329,6 +329,9 @@
                     android:id="@+id/txtLastDestInfo"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:maxWidth="160dp"
+                    android:maxLines="1"
+                    android:ellipsize="end"
                     android:fontFamily="monospace"
                     android:textColor="@color/hud_cyan_soft"
                     android:textSize="11sp"
@@ -345,8 +348,8 @@
 
                 <Button
                     android:id="@+id/btnAltDown"
-                    android:layout_width="56dp"
-                    android:layout_height="56dp"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
                     android:minWidth="0dp"
                     android:minHeight="0dp"
                     android:padding="0dp"
@@ -359,13 +362,13 @@
                     android:background="@drawable/bg_circle_button"
                     android:text="▼"
                     android:textColor="@color/button_arrow_text"
-                    android:textSize="18sp" />
+                    android:textSize="12sp" />
 
                 <Button
                     android:id="@+id/btnAltUp"
-                    android:layout_width="56dp"
-                    android:layout_height="56dp"
-                    android:layout_marginStart="10dp"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:layout_marginStart="4dp"
                     android:minWidth="0dp"
                     android:minHeight="0dp"
                     android:padding="0dp"
@@ -378,7 +381,7 @@
                     android:background="@drawable/bg_circle_button"
                     android:text="▲"
                     android:textColor="@color/button_arrow_text"
-                    android:textSize="18sp" />
+                    android:textSize="12sp" />
             </LinearLayout>
         </LinearLayout>
 

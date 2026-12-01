@@ -158,32 +158,31 @@ class MainActivity : AppCompatActivity() {
 
     // ---- lighting: "تلقائي" follows the device clock, or the user can force a mode ----
     private fun updateNightOverlay() {
-        val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
-        val mode = prefs.getString("lighting_mode", "auto") ?: "auto"
-
-        val effectiveMode = if (mode == "auto") {
-            val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-            when {
-                hour < 5 || hour >= 20 -> "night"
-                (hour in 5..6) || (hour in 18..19) -> "dusk"
-                else -> "day"
-            }
-        } else mode
+        // The lighting-mode picker was removed from the effects dialog — the day/dusk/night
+        // tint now always follows the real current time of day, with no manual override.
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val effectiveMode = when {
+            hour < 5 || hour >= 20 -> "night"
+            (hour in 5..6) || (hour in 18..19) -> "dusk"
+            else -> "day"
+        }
 
         when (effectiveMode) {
             "night" -> {
                 nightOverlay.setBackgroundColor(0x990E1A33.toInt())
                 nightOverlay.visibility = View.VISIBLE
                 nightGlowOverlay.visibility = View.VISIBLE
-                nightSkyView.skyMode = NightSkyView.SkyMode.NIGHT
-                updateCityGlow() // right away, instead of waiting for the next throttled tick
+                // The star-field/sky overlay (NightSkyView) was tried and removed — it painted
+                // over the upper half of the screen, hiding real terrain/imagery that was still
+                // visible there and making night mode harder to read, not more atmospheric.
+                nightSkyView.skyMode = NightSkyView.SkyMode.OFF
                 AchievementsStore.recordFlag(this, "night_flight")
             }
             "dusk" -> {
                 nightOverlay.setBackgroundColor(0x3A0E1A33.toInt())
                 nightOverlay.visibility = View.VISIBLE
                 nightGlowOverlay.visibility = View.GONE
-                nightSkyView.skyMode = NightSkyView.SkyMode.DUSK
+                nightSkyView.skyMode = NightSkyView.SkyMode.OFF
             }
             else -> {
                 nightOverlay.visibility = View.GONE
@@ -255,31 +254,31 @@ class MainActivity : AppCompatActivity() {
         val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
         val view = layoutInflater.inflate(R.layout.dialog_effects, null)
         val switchSound = view.findViewById<android.widget.Switch>(R.id.switchSound)
-        val radioGroup = view.findViewById<android.widget.RadioGroup>(R.id.radioLighting)
         val radioWeather = view.findViewById<android.widget.RadioGroup>(R.id.radioWeather)
         val radioBaseLayer = view.findViewById<android.widget.RadioGroup>(R.id.radioBaseLayer)
 
         switchSound.isChecked = prefs.getBoolean("sound_enabled", true)
+        // Apply immediately on toggle (not just when "إغلاق" is tapped): if the dialog is
+        // dismissed any other way (system back button, tapping outside) the positive button's
+        // code never runs and the switch's new state would silently be lost — leaving the
+        // engine sound stuck at whatever it was before, which read to the user as the switch
+        // "not responding".
+        switchSound.setOnCheckedChangeListener { _, isChecked ->
+            prefs.edit().putBoolean("sound_enabled", isChecked).apply()
+            updateEngineSound()
+        }
 
         val currentBaseLayer = prefs.getString("base_layer", "satellite") ?: "satellite"
         radioBaseLayer.check(
             if (currentBaseLayer == "streets") R.id.radioBaseLayerStreets else R.id.radioBaseLayerSatellite
         )
 
-        val currentMode = prefs.getString("lighting_mode", "auto") ?: "auto"
-        val checkedId = when (currentMode) {
-            "day" -> R.id.radioLightingDay
-            "dusk" -> R.id.radioLightingDusk
-            "night" -> R.id.radioLightingNight
-            else -> R.id.radioLightingAuto
-        }
-        radioGroup.check(checkedId)
-
         val currentWeather = prefs.getString("weather_mode", "CLEAR") ?: "CLEAR"
         val checkedWeatherId = when (currentWeather) {
             "WHITE_CLOUDS" -> R.id.radioWeatherWhiteClouds
             "DARK_CLOUDS" -> R.id.radioWeatherDarkClouds
             "RAIN" -> R.id.radioWeatherRain
+            "HEAVY_RAIN" -> R.id.radioWeatherHeavyRain
             "FOG" -> R.id.radioWeatherFog
             else -> R.id.radioWeatherClear
         }
@@ -289,18 +288,11 @@ class MainActivity : AppCompatActivity() {
             .setTitle(R.string.effects_title)
             .setView(view)
             .setPositiveButton(R.string.btn_close) { _, _ ->
-                prefs.edit().putBoolean("sound_enabled", switchSound.isChecked).apply()
-                val newMode = when (radioGroup.checkedRadioButtonId) {
-                    R.id.radioLightingDay -> "day"
-                    R.id.radioLightingDusk -> "dusk"
-                    R.id.radioLightingNight -> "night"
-                    else -> "auto"
-                }
-                prefs.edit().putString("lighting_mode", newMode).apply()
                 val newWeather = when (radioWeather.checkedRadioButtonId) {
                     R.id.radioWeatherWhiteClouds -> "WHITE_CLOUDS"
                     R.id.radioWeatherDarkClouds -> "DARK_CLOUDS"
                     R.id.radioWeatherRain -> "RAIN"
+                    R.id.radioWeatherHeavyRain -> "HEAVY_RAIN"
                     R.id.radioWeatherFog -> "FOG"
                     else -> "CLEAR"
                 }
@@ -310,9 +302,7 @@ class MainActivity : AppCompatActivity() {
                     else -> "satellite"
                 }
                 prefs.edit().putString("base_layer", newBaseLayer).apply()
-                updateNightOverlay()
                 updateWeatherOverlay()
-                updateEngineSound()
                 updateBaseLayer()
             }
             .show()
@@ -736,19 +726,41 @@ class MainActivity : AppCompatActivity() {
 
         listResults.setOnItemLongClickListener { _, _, position, _ ->
             val fav = favorites.getOrNull(position) ?: return@setOnItemLongClickListener true
-            AlertDialog.Builder(this, R.style.FlightSimDialogTheme)
-                .setTitle(R.string.remove_favorite_title)
-                .setMessage(fav.name)
-                .setPositiveButton(R.string.btn_remove) { _, _ ->
-                    FavoritesStore.remove(this, fav)
-                    dialog.dismiss()
-                }
-                .setNegativeButton(R.string.dialog_cancel, null)
-                .show()
+            showEditFavoriteDialog(fav) { dialog.dismiss() }
             true
         }
 
         dialog.show()
+    }
+
+    /** Long-press on a favorite: rename it (many favorites get saved with an ugly raw address
+     *  or reverse-geocoded area name, not something the user actually chose) or remove it.
+     *  [onChanged] is called after either action so the caller can refresh its own dialog. */
+    private fun showEditFavoriteDialog(fav: FavoritePlace, onChanged: () -> Unit) {
+        val input = EditText(this).apply {
+            setText(fav.name)
+            setSelection(text.length)
+            setTextColor(ContextCompat.getColor(context, R.color.hud_text))
+        }
+        val container = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(60, 20, 60, 0)
+            addView(input)
+        }
+        AlertDialog.Builder(this, R.style.FlightSimDialogTheme)
+            .setTitle(R.string.edit_favorite_title)
+            .setView(container)
+            .setPositiveButton(R.string.btn_save) { _, _ ->
+                FavoritesStore.rename(this, fav, input.text.toString())
+                Toast.makeText(this, R.string.favorite_renamed, Toast.LENGTH_SHORT).show()
+                onChanged()
+            }
+            .setNeutralButton(R.string.btn_remove) { _, _ ->
+                FavoritesStore.remove(this, fav)
+                onChanged()
+            }
+            .setNegativeButton(R.string.dialog_cancel, null)
+            .show()
     }
 
     /** The automatic last-10-places history — same list UI as favorites, but auto-maintained:
@@ -838,7 +850,10 @@ class MainActivity : AppCompatActivity() {
      *  way the destination is where the user is headed. */
     private fun recordArrival(place: SearchPlace) {
         RecentPlacesStore.record(this, FavoritePlace(place.displayName, place.lat, place.lon))
-        lastDestinationName = place.displayName
+        // A search result's displayName is Nominatim's full raw address (can be a very long,
+        // multi-part, bilingual string) — keep only the first part for the on-screen HUD
+        // readout so it stays a short, single line instead of a wall of text.
+        lastDestinationName = place.displayName.split(",").firstOrNull()?.trim() ?: place.displayName
         lastDestinationLat = place.lat
         lastDestinationLon = place.lon
         val newlyUnlocked = AchievementsStore.recordVisit(this, place.displayName)
