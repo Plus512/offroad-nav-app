@@ -72,6 +72,7 @@ class MainActivity : AppCompatActivity() {
 
     private var userLocationSource: GeoJsonSource? = null
     private var pendingLocationListener: android.location.LocationListener? = null
+    private var currentFavoritesDialog: AlertDialog? = null
     private var locationTimeoutRunnable: Runnable? = null
 
     // Picking a file to import favorites from — registered as a property (required before
@@ -709,7 +710,21 @@ class MainActivity : AppCompatActivity() {
         actionsRow.addView(actionButton(getString(R.string.btn_import_favorites)) { importFavoritesLauncher.launch(arrayOf("*/*")) })
         (view as android.widget.LinearLayout).addView(actionsRow, 0)
 
-        val adapter = ArrayAdapter(this, R.layout.item_search_result, favorites.map { it.name })
+        // A custom row with its own explicit "✎" button, not just a plain text row relying on
+        // long-press: a long-press is easy to misjudge (end it a little early and it silently
+        // lands as a normal tap/travel instead of opening the rename dialog), so it's kept as a
+        // shortcut for those who know it, but the button is the guaranteed, visible way in.
+        val adapter = object : ArrayAdapter<FavoritePlace>(this, R.layout.item_favorite_result, favorites) {
+            override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
+                val row = convertView ?: layoutInflater.inflate(R.layout.item_favorite_result, parent, false)
+                val fav = getItem(position) ?: return row
+                row.findViewById<TextView>(R.id.txtFavoriteName).text = fav.name
+                row.findViewById<Button>(R.id.btnEditFavorite).setOnClickListener {
+                    showEditFavoriteDialog(fav) { refreshFavoritesDialog() }
+                }
+                return row
+            }
+        }
         listResults.adapter = adapter
 
         val dialog = AlertDialog.Builder(this, R.style.FlightSimDialogTheme)
@@ -717,6 +732,7 @@ class MainActivity : AppCompatActivity() {
             .setView(view)
             .setNegativeButton(R.string.dialog_cancel, null)
             .create()
+        currentFavoritesDialog = dialog
 
         listResults.setOnItemClickListener { _, _, position, _ ->
             val fav = favorites.getOrNull(position) ?: return@setOnItemClickListener
@@ -726,11 +742,20 @@ class MainActivity : AppCompatActivity() {
 
         listResults.setOnItemLongClickListener { _, _, position, _ ->
             val fav = favorites.getOrNull(position) ?: return@setOnItemLongClickListener true
-            showEditFavoriteDialog(fav) { dialog.dismiss() }
+            showEditFavoriteDialog(fav) { refreshFavoritesDialog() }
             true
         }
 
+        dialog.setOnDismissListener { if (currentFavoritesDialog === dialog) currentFavoritesDialog = null }
         dialog.show()
+    }
+
+    /** After renaming/removing a favorite from inside its own dialog, close and reopen the
+     *  favorites list so it reflects the change immediately instead of showing a stale name. */
+    private fun refreshFavoritesDialog() {
+        currentFavoritesDialog?.dismiss()
+        currentFavoritesDialog = null
+        showFavoritesDialog()
     }
 
     /** Long-press on a favorite: rename it (many favorites get saved with an ugly raw address
@@ -1105,14 +1130,29 @@ class MainActivity : AppCompatActivity() {
             }
             best?.let { jumpTo(it.latitude, it.longitude) }
 
-            // ...then refine with a live fix from whichever provider (GPS or network) answers first.
+            // ...then refine with live fixes, preferring accuracy over speed: the network
+            // provider almost always answers first but can be off by hundreds of meters to a
+            // few kilometers, while GPS takes a bit longer but is far more precise. Locking
+            // onto whichever answers first (the old behavior) meant a fast, inaccurate network
+            // fix would win and GPS's better fix — arriving a second or two later — was never
+            // even looked at. Now every fix that arrives is shown immediately (so the dot keeps
+            // refining instead of looking frozen), but we only stop listening early once a fix
+            // is actually accurate (GPS-grade, <= 25m) rather than just "first to arrive".
+            var bestAccuracyMeters = Float.MAX_VALUE
             val listener = object : android.location.LocationListener {
                 override fun onLocationChanged(loc: android.location.Location) {
-                    lm.removeUpdates(this)
-                    pendingLocationListener = null
-                    locationTimeoutRunnable?.let { tickHandler.removeCallbacks(it) }
+                    val accuracy = if (loc.hasAccuracy()) loc.accuracy else Float.MAX_VALUE
+                    // Ignore a new fix that's actually worse than one we already have, so a
+                    // late, stale network update can't un-refine an already-good GPS fix.
+                    if (accuracy > bestAccuracyMeters) return
+                    bestAccuracyMeters = accuracy
                     jumpTo(loc.latitude, loc.longitude)
-                    txtStatus.visibility = View.GONE
+                    if (accuracy <= 25f) {
+                        lm.removeUpdates(this)
+                        pendingLocationListener = null
+                        locationTimeoutRunnable?.let { tickHandler.removeCallbacks(it) }
+                        txtStatus.visibility = View.GONE
+                    }
                 }
                 override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
                 override fun onProviderEnabled(provider: String) {}
