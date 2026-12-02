@@ -314,6 +314,28 @@
                     android:progressTint="@color/hud_cyan"
                     android:thumbTint="@color/hud_cyan" />
 
+                <!-- بطلب سليم: تحويم فوري حول النقطة التي تؤشر عليها علامة + في منتصف الشاشة
+                     بالضبط، أياً كانت. -->
+                <Button
+                    android:id="@+id/btnHoverHere"
+                    android:layout_width="wrap_content"
+                    android:layout_height="30dp"
+                    android:minWidth="0dp"
+                    android:minHeight="0dp"
+                    android:paddingStart="10dp"
+                    android:paddingEnd="10dp"
+                    android:paddingTop="0dp"
+                    android:paddingBottom="0dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:stateListAnimator="@null"
+                    android:elevation="0dp"
+                    android:background="@drawable/bg_panel"
+                    android:text="@string/btn_hover_here"
+                    android:textColor="@color/hud_amber"
+                    android:textSize="11sp"
+                    android:textAllCaps="false" />
+
                 <TextView
                     android:id="@+id/txtHoverHint"
                     android:layout_width="wrap_content"

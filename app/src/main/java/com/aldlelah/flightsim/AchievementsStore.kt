@@ -26,7 +26,8 @@ object AchievementsStore {
         Achievement("distance_100", "100 كم", "اطرْ مسافة 100 كم إجمالاً"),
         Achievement("distance_1000", "1000 كم", "اطرْ مسافة 1000 كم إجمالاً"),
         Achievement("first_favorite", "أول مفضلة", "احفظ أول موقع في المفضلة"),
-        Achievement("night_flight", "طيار ليلي", "حلّق في وضع الليل الدامس")
+        Achievement("night_flight", "طيار ليلي", "حلّق في وضع الليل الدامس"),
+        Achievement("fast_arrival", "طيار سريع", "صل لوجهة تبعد 20 كم أو أكثر خلال زمن قياسي")
     )
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

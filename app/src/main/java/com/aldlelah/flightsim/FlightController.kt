@@ -31,6 +31,17 @@ class FlightController(
     /** 0f..1f, set directly from the speed slider. */
     var speedFrac: Float = 0f
 
+    // بطلب سليم: «أنواع طائرات متعددة» — يضبطهما MainActivity حسب النوع المختار (مروحية/نفاثة/
+    // منطاد/افتراضي). 1.0 يعني السلوك الافتراضي الحالي تماماً دون أي تغيير.
+    var maxSpeedScale: Double = 1.0
+    var turnRateScale: Double = 1.0
+
+    // بطلب سليم: «تأثير رياح فعلي أثناء الطيران اليدوي» — تُفعَّل من MainActivity فقط عند
+    // اختيار وضع "غيوم داكنة" الجوي. انجراف جانبي خفيف يُضاف فقط أثناء التحليق الفعلي للأمام
+    // (speedFrac > 0)، وليس أثناء التحويم الساكن أو الطيران الآلي أو المدار — حتى يبقى
+    // التحويم ثابتاً 100% كما هو دائماً بغض النظر عن حالة الطقس.
+    var windDriftActive: Boolean = false
+
     /** -1, 0 or +1 while a turn button is held. */
     var turnInput: Int = 0
 
@@ -170,7 +181,9 @@ class FlightController(
         }
 
         if (turnInput != 0) {
-            bearingDeg = normalizeDeg((bearingDeg + TURN_RATE_DEG_PER_SEC * turnInput * dtSeconds).toFloat())
+            bearingDeg = normalizeDeg(
+                (bearingDeg + TURN_RATE_DEG_PER_SEC * turnRateScale * turnInput * dtSeconds).toFloat()
+            )
         }
         if (altInput != 0) {
             // Same altitude-proportional scaling as ground speed: a fixed climb rate in m/s
@@ -181,9 +194,10 @@ class FlightController(
                 .coerceIn(MIN_ALTITUDE_M, MAX_ALTITUDE_M)
         }
         if (speedFrac > 0f) {
-            val speedMps = speedFrac * MAX_SPEED_MPS * altitudeSpeedScale()
+            val speedMps = speedFrac * MAX_SPEED_MPS * maxSpeedScale * altitudeSpeedScale()
             lastEffectiveSpeedMps = speedMps
             moveForward(speedMps * dtSeconds)
+            if (windDriftActive) applyWindDrift(dtSeconds)
         } else {
             lastEffectiveSpeedMps = 0.0
         }
@@ -210,7 +224,7 @@ class FlightController(
         }
 
         val desiredBearing = bearingTo(lat, lon, autopilotTargetLat, autopilotTargetLon)
-        bearingDeg = turnToward(bearingDeg, desiredBearing, TURN_RATE_DEG_PER_SEC * 1.5 * dtSeconds)
+        bearingDeg = turnToward(bearingDeg, desiredBearing, TURN_RATE_DEG_PER_SEC * turnRateScale * 1.5 * dtSeconds)
 
         // Ease altitude toward cruise height (أو الارتفاع المخصَّص لهذه الرحلة، إن وُجد).
         val targetAlt = autopilotCruiseAltitudeOverrideM ?: CRUISE_ALTITUDE_M
@@ -225,9 +239,22 @@ class FlightController(
         // through a stretch they don't care about, exactly like normal (non-autopilot) flight.
         val autopilotTargetSpeed = AUTOPILOT_MIN_SPEED_MPS +
             (AUTOPILOT_MAX_SPEED_MPS - AUTOPILOT_MIN_SPEED_MPS) * speedFrac
-        val speedMps = autopilotTargetSpeed * altitudeSpeedScale() * min(1.0, distRemaining / 300.0 + 0.25)
+        val speedMps = autopilotTargetSpeed * maxSpeedScale * altitudeSpeedScale() *
+            min(1.0, distRemaining / 300.0 + 0.25)
         lastEffectiveSpeedMps = speedMps
         moveForward(speedMps * dtSeconds)
+    }
+
+    /** انجراف جانبي ثابت (عمودي على اتجاه الطيران الحالي) بسرعة WIND_DRIFT_MPS — محاكاة بسيطة
+     *  لتأثير رياح جانبية خفيفة أثناء التحليق اليدوي الفعلي فقط. */
+    private fun applyWindDrift(dtSeconds: Double) {
+        val crossBearingRad = Math.toRadians((bearingDeg + 90f).toDouble())
+        val windDistanceM = WIND_DRIFT_MPS * dtSeconds
+        val dLat = (windDistanceM * cos(crossBearingRad)) / EARTH_RADIUS_M
+        val cosLat = cos(Math.toRadians(lat)).coerceAtLeast(0.01)
+        val dLon = (windDistanceM * sin(crossBearingRad)) / (EARTH_RADIUS_M * cosLat)
+        lat += Math.toDegrees(dLat)
+        lon += Math.toDegrees(dLon)
     }
 
     private fun moveForward(distanceM: Double) {
@@ -332,6 +359,8 @@ class FlightController(
         // The altitude the base speed constants were originally tuned to feel right at (the old
         // 450m cruise altitude), used to scale speed so climbing doesn't make flight feel slower.
         private const val SPEED_REFERENCE_ALTITUDE_M = 450.0
+        // "تأثير رياح فعلي" — انجراف جانبي خفيف أثناء الطيران اليدوي في وضع "غيوم داكنة" فقط.
+        private const val WIND_DRIFT_MPS = 4.0
 
         private fun normalizeDeg(deg: Float): Float {
             var d = deg % 360f

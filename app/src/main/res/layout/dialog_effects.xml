@@ -91,6 +91,56 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="20dp"
+        android:text="@string/label_aircraft_type"
+        android:textColor="@color/hud_cyan"
+        android:fontFamily="monospace"
+        android:textStyle="bold"
+        android:textSize="14sp" />
+
+    <RadioGroup
+        android:id="@+id/radioAircraft"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:orientation="vertical">
+
+        <RadioButton
+            android:id="@+id/radioAircraftDefault"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/aircraft_default"
+            android:fontFamily="monospace"
+            android:textColor="@color/hud_text" />
+
+        <RadioButton
+            android:id="@+id/radioAircraftHelicopter"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/aircraft_helicopter"
+            android:fontFamily="monospace"
+            android:textColor="@color/hud_text" />
+
+        <RadioButton
+            android:id="@+id/radioAircraftJet"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/aircraft_jet"
+            android:fontFamily="monospace"
+            android:textColor="@color/hud_text" />
+
+        <RadioButton
+            android:id="@+id/radioAircraftBalloon"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/aircraft_balloon"
+            android:fontFamily="monospace"
+            android:textColor="@color/hud_text" />
+    </RadioGroup>
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="20dp"
         android:text="@string/label_weather"
         android:textColor="@color/hud_cyan"
         android:fontFamily="monospace"

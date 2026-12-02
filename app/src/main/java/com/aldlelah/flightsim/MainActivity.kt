@@ -34,6 +34,7 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.SymbolLayer
@@ -51,6 +52,27 @@ class MainActivity : AppCompatActivity() {
     private val tickHandler = Handler(Looper.getMainLooper())
     private var lastTickNanos = 0L
     private var running = false
+
+    // بطلب سليم: «أنواع طائرات متعددة» — كل نوع يضبط السرعة القصوى ومعدل الدوران (في
+    // FlightController) بالإضافة لنبرة صوت المحرك (currentAircraftEngineRateScale أدناه).
+    // DEFAULT بقيمة 1.0 في كل شيء يحافظ تماماً على إحساس الطيران الحالي دون أي تغيير له.
+    private enum class AircraftType(
+        val prefValue: String,
+        val maxSpeedScale: Double,
+        val turnRateScale: Double,
+        val engineRateScale: Float
+    ) {
+        DEFAULT("default", 1.0, 1.0, 1.0f),
+        HELICOPTER("helicopter", 0.55, 1.6, 1.25f),
+        JET("jet", 1.6, 0.75, 0.85f),
+        BALLOON("balloon", 0.15, 0.5, 0.55f);
+
+        companion object {
+            fun fromPref(value: String?): AircraftType =
+                entries.firstOrNull { it.prefValue == value } ?: DEFAULT
+        }
+    }
+    private var currentAircraftEngineRateScale: Float = 1.0f
 
     private lateinit var txtAlt: TextView
     private lateinit var txtSpd: TextView
@@ -74,6 +96,16 @@ class MainActivity : AppCompatActivity() {
 
     private var userLocationSource: GeoJsonSource? = null
     private var localPointsSource: GeoJsonSource? = null
+    // ===== خط تتبع المسار (بطلب سليم): يرسم المسار الفعلي الذي قُطع أثناء التحليق اليدوي أو
+    // الآلي فقط (ليس أثناء التحويم/المدار الدائري، حيث lastEffectiveSpeedMps=0 دائماً فلا
+    // تُضاف نقاط) — يُمسح عند كل انتقال فوري جديد حتى لا يرسم خطاً مستقيماً وهمياً بين نقطتين
+    // غير متصلتين فعلياً. =====
+    private var flightTrailSource: GeoJsonSource? = null
+    private val flightTrailPoints = ArrayDeque<DoubleArray>()
+    private var flightTrailFlushAccumulator = 0.0
+    // لإنجاز "طيار سريع" — زمن انطلاق آخر رحلة طيران آلي من البحث، ومسافتها.
+    private var autopilotStartTimeMs: Long = 0L
+    private var autopilotStartDistanceKm: Double = 0.0
     private var localPointsQueryAccumulator = 0.0
     private var localPointsQueryInFlight = false
     // One-time on-screen diagnostic for the "names don't appear" report: shows exactly what the
@@ -170,6 +202,7 @@ class MainActivity : AppCompatActivity() {
         maybeShowOnboarding()
         updateNightOverlay()
         updateWeatherOverlay()
+        applyAircraftType()
         voiceAnnouncerEnabled = getSharedPreferences("app_prefs", MODE_PRIVATE)
             .getBoolean("voice_announcer_enabled", true)
         ensureLocationPermission()
@@ -354,6 +387,9 @@ class MainActivity : AppCompatActivity() {
         weatherOverlay.glassEnabled = prefs.getBoolean("window_glass_enabled", true)
         weatherOverlay.glassIntensity = prefs.getFloat("glass_intensity", 1f)
         weatherOverlay.visibility = if (mode == WeatherOverlayView.Mode.CLEAR) View.GONE else View.VISIBLE
+        // بطلب سليم: "تأثير رياح فعلي" — انجراف جانبي خفيف أثناء الطيران اليدوي الفعلي فقط
+        // (ليس أثناء التحويم/المدار/الطيران الآلي)، مفعّل فقط في وضع "غيوم داكنة".
+        controller.windDriftActive = (mode == WeatherOverlayView.Mode.DARK_CLOUDS)
     }
 
     /**
@@ -381,6 +417,7 @@ class MainActivity : AppCompatActivity() {
         val switchVoiceAnnouncer = view.findViewById<android.widget.Switch>(R.id.switchVoiceAnnouncer)
         val radioWeather = view.findViewById<android.widget.RadioGroup>(R.id.radioWeather)
         val radioBaseLayer = view.findViewById<android.widget.RadioGroup>(R.id.radioBaseLayer)
+        val radioAircraft = view.findViewById<android.widget.RadioGroup>(R.id.radioAircraft)
 
         switchSound.isChecked = prefs.getBoolean("sound_enabled", true)
         // Apply immediately on toggle (not just when "إغلاق" is tapped): if the dialog is
@@ -403,6 +440,16 @@ class MainActivity : AppCompatActivity() {
         val currentBaseLayer = prefs.getString("base_layer", "satellite") ?: "satellite"
         radioBaseLayer.check(
             if (currentBaseLayer == "streets") R.id.radioBaseLayerStreets else R.id.radioBaseLayerSatellite
+        )
+
+        val currentAircraft = AircraftType.fromPref(prefs.getString("aircraft_type", "default"))
+        radioAircraft.check(
+            when (currentAircraft) {
+                AircraftType.HELICOPTER -> R.id.radioAircraftHelicopter
+                AircraftType.JET -> R.id.radioAircraftJet
+                AircraftType.BALLOON -> R.id.radioAircraftBalloon
+                AircraftType.DEFAULT -> R.id.radioAircraftDefault
+            }
         )
 
         // Weather list is now only مشمس/غيوم بيضاء/غيوم سوداء/ضباب — rain was removed per
@@ -433,6 +480,14 @@ class MainActivity : AppCompatActivity() {
                     else -> "satellite"
                 }
                 prefs.edit().putString("base_layer", newBaseLayer).apply()
+                val newAircraft = when (radioAircraft.checkedRadioButtonId) {
+                    R.id.radioAircraftHelicopter -> AircraftType.HELICOPTER
+                    R.id.radioAircraftJet -> AircraftType.JET
+                    R.id.radioAircraftBalloon -> AircraftType.BALLOON
+                    else -> AircraftType.DEFAULT
+                }
+                prefs.edit().putString("aircraft_type", newAircraft.prefValue).apply()
+                applyAircraftType()
                 updateWeatherOverlay()
                 // Sunny mode forces daylight lighting regardless of the real clock (see
                 // updateNightOverlay) — re-apply immediately so the change is visible without
@@ -441,6 +496,16 @@ class MainActivity : AppCompatActivity() {
                 updateBaseLayer()
             }
             .show()
+    }
+
+    /** يقرأ نوع الطائرة المحفوظ ويطبّق خصائصه على FlightController وصوت المحرك. */
+    private fun applyAircraftType() {
+        val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
+        val type = AircraftType.fromPref(prefs.getString("aircraft_type", "default"))
+        controller.maxSpeedScale = type.maxSpeedScale
+        controller.turnRateScale = type.turnRateScale
+        currentAircraftEngineRateScale = type.engineRateScale
+        updateEngineSound()
     }
 
     // ---- engine/wind ambience, loudness and pitch follow the current ground speed ----
@@ -472,8 +537,13 @@ class MainActivity : AppCompatActivity() {
         // updateAutopilot()), so the engine sound can just use it directly in every mode
         // instead of the old fixed 0.55 placeholder from when autopilot ignored the slider.
         val speedFrac = controller.speedFrac
-        val volume = (0.12f + speedFrac * 0.75f).coerceIn(0f, 1f)
-        val rate = (0.75f + speedFrac * 0.85f).coerceIn(0.5f, 2.0f)
+        // بطلب سليم: تدرّج الصوت الآن يأخذ الارتفاع بالحسبان أيضاً وليس السرعة فقط — أعلى
+        // وأوضح قرباً من الأرض (نطاق المدى المنخفض MIN_ALTITUDE_M~1200م)، وأهدأ وأرق كلما
+        // ارتفعنا نحو السقف الأقصى (MAX_ALTITUDE_M)، كما يُسمع محرك طائرة حقيقية.
+        val altitudeFrac = ((controller.altitudeM - 300.0) / (6000.0 - 300.0)).toFloat().coerceIn(0f, 1f)
+        val altitudeVolumeScale = 1.15f - altitudeFrac * 0.4f // 1.15 قرب الأرض → 0.75 عالياً
+        val volume = ((0.12f + speedFrac * 0.75f) * altitudeVolumeScale).coerceIn(0f, 1f)
+        val rate = ((0.75f + speedFrac * 0.85f) * currentAircraftEngineRateScale).coerceIn(0.5f, 2.0f)
         pool.setVolume(engineStreamId, volume, volume)
         pool.setRate(engineStreamId, rate)
     }
@@ -526,6 +596,19 @@ class MainActivity : AppCompatActivity() {
                     PropertyFactory.textHaloWidth(1.4f),
                     PropertyFactory.textAllowOverlap(false)
                 ).also { it.setMinZoom(11f) }
+            )
+
+            // خط تتبع المسار: مصدر وطبقة خط فارغان الآن، يُملآن أثناء التحليق (انظر
+            // updateFlightTrail أدناه والاستدعاء داخل tickRunnable).
+            val trailSrc = GeoJsonSource("flight-trail-src", "{\"type\":\"FeatureCollection\",\"features\":[]}")
+            style.addSource(trailSrc)
+            flightTrailSource = trailSrc
+            style.addLayer(
+                LineLayer("flight-trail-layer", "flight-trail-src").withProperties(
+                    PropertyFactory.lineColor("#3AD6FF"),
+                    PropertyFactory.lineWidth(2.5f),
+                    PropertyFactory.lineOpacity(0.75f)
+                )
             )
 
             // We drive the camera ourselves every tick; scroll/rotate/tilt gestures stay on so
@@ -646,6 +729,7 @@ class MainActivity : AppCompatActivity() {
                 if (flying) {
                     controller.update(dt)
                     map.moveCamera(CameraUpdateFactory.newCameraPosition(controller.toCameraPosition()))
+                    updateFlightTrail(dt)
                 } else {
                     controller.syncFrom(map.cameraPosition)
                 }
@@ -679,6 +763,38 @@ class MainActivity : AppCompatActivity() {
             }
             tickHandler.postDelayed(this, 50L)
         }
+    }
+
+    /** يُضيف نقطة لمسار الرحلة فقط عند حدوث حركة فعلية (lastEffectiveSpeedMps > 0 — تلقائياً
+     *  صفر دائماً أثناء التحويم/المدار الدائري في FlightController، فلا تُرسم نقاط دائرية
+     *  هناك)، ويدفعها لطبقة الخريطة كل ~0.3 ثانية فقط توفيراً للأداء بدل كل إطار. */
+    private fun updateFlightTrail(dtSeconds: Double) {
+        if (controller.lastEffectiveSpeedMps > 0.5) {
+            // قفزة مفاجئة كبيرة (انتقال فوري/بدء جولة) تعني أن النقطة الجديدة غير متصلة فعلياً
+            // بآخر نقطة مسجّلة — نمسح المسار القديم بدل رسم خط مستقيم وهمي بينهما.
+            val last = flightTrailPoints.lastOrNull()
+            if (last != null && haversineKm(last[1], last[0], controller.lat, controller.lon) > 1.0) {
+                flightTrailPoints.clear()
+            }
+            flightTrailPoints.addLast(doubleArrayOf(controller.lon, controller.lat))
+            if (flightTrailPoints.size > 1500) flightTrailPoints.removeFirst()
+        }
+        flightTrailFlushAccumulator += dtSeconds
+        if (flightTrailFlushAccumulator < 0.3) return
+        flightTrailFlushAccumulator = 0.0
+        flushFlightTrailToMap()
+    }
+
+    private fun flushFlightTrailToMap() {
+        val source = flightTrailSource ?: return
+        if (flightTrailPoints.size < 2) {
+            source.setGeoJson("{\"type\":\"FeatureCollection\",\"features\":[]}")
+            return
+        }
+        val coordsJson = flightTrailPoints.joinToString(",") { "[${it[0]},${it[1]}]" }
+        val geoJson = "{\"type\":\"FeatureCollection\",\"features\":[{\"type\":\"Feature\"," +
+            "\"properties\":{},\"geometry\":{\"type\":\"LineString\",\"coordinates\":[$coordsJson]}}]}"
+        source.setGeoJson(geoJson)
     }
 
     private fun updateHud() {
@@ -734,6 +850,7 @@ class MainActivity : AppCompatActivity() {
         val btnShareLocation = findViewById<ImageButton>(R.id.btnShareLocation)
         val btnExit = findViewById<ImageButton>(R.id.btnExit)
         val btnCancelAutopilot = findViewById<Button>(R.id.btnCancelAutopilot)
+        val btnHoverHere = findViewById<Button>(R.id.btnHoverHere)
 
         // Swapped per user feedback: the left button was visually turning the aircraft right
         // and the right button left — reversed from what the arrows show.
@@ -775,6 +892,19 @@ class MainActivity : AppCompatActivity() {
             discardFlightRecording()
             voiceAnnounceAccumulator = 0.0
             flightAnnouncer?.stopSpeaking()
+        }
+
+        // بطلب سليم: زر "التحويم" يبدأ الدوران فوراً حول النقطة التي تؤشر عليها علامة +
+        // في منتصف الشاشة بالضبط — وهي، بحكم تعريف كاميرا الخريطة، نفس إحداثيات
+        // controller.lat/lon الحالية دائماً، أياً كان الميل أو الاتجاه. يمكن إلغاؤه من
+        // شريط الإلغاء الذي يظهر تلقائياً أثناء التحويم (btnCancelAutopilot).
+        btnHoverHere.setOnClickListener {
+            controller.cancelAutopilot()
+            controller.startOrbit(
+                controller.lat, controller.lon,
+                altitudeOverrideM = controller.altitudeM,
+                radiusOverrideM = 300.0
+            )
         }
     }
 
@@ -1022,6 +1152,121 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ===== «📁 جولاتي»: جولات مخصصة يصنعها المستخدم بنفسه من مواقعه المفضلة المحفوظة —
+    // بطلب سليم. تُشغَّل بإعادة استخدام نفس منطق «جولة عالمية» تماماً (المدار الدائري
+    // التمهيدي حول أول محطة ثم التنقل الآلي بين المحطات بالترتيب مع الإعلان الصوتي)، بتحويل
+    // الجولة المخصصة إلى WorldTourPlace بارتفاعات عامة معقولة بدل إحداثيات ويكيبيديا. =====
+    private fun showCustomToursDialog() {
+        val tours = CustomToursStore.list(this)
+        val view = layoutInflater.inflate(R.layout.dialog_search, null)
+        view.findViewById<View>(R.id.progressSearch).visibility = View.GONE
+        view.findViewById<EditText>(R.id.editQuery).visibility = View.GONE
+        val listResults = view.findViewById<ListView>(R.id.listResults)
+        if (tours.isEmpty()) {
+            view.findViewById<TextView>(R.id.txtSearchMsg).apply {
+                text = getString(R.string.custom_tours_empty)
+                visibility = View.VISIBLE
+            }
+        }
+        listResults.adapter = ArrayAdapter(this, R.layout.item_search_result, tours.map { it.name })
+
+        val actionsRow = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+        }
+        val btnCreate = Button(this).apply {
+            text = getString(R.string.btn_create_custom_tour)
+            textSize = 11f
+            setTextColor(ContextCompat.getColor(context, R.color.hud_cyan))
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+        actionsRow.addView(btnCreate)
+        (view as android.widget.LinearLayout).addView(actionsRow, 0)
+
+        val dialog = AlertDialog.Builder(this, R.style.FlightSimDialogTheme)
+            .setTitle(getString(R.string.custom_tours_title))
+            .setView(view)
+            .setNegativeButton(R.string.dialog_cancel, null)
+            .create()
+
+        btnCreate.setOnClickListener { dialog.dismiss(); showCreateCustomTourDialog() }
+
+        listResults.setOnItemClickListener { _, _, position, _ ->
+            val tour = tours.getOrNull(position) ?: return@setOnItemClickListener
+            dialog.dismiss()
+            startCustomTour(tour)
+        }
+        listResults.setOnItemLongClickListener { _, _, position, _ ->
+            val tour = tours.getOrNull(position) ?: return@setOnItemLongClickListener true
+            AlertDialog.Builder(this, R.style.FlightSimDialogTheme)
+                .setTitle(tour.name)
+                .setMessage(R.string.confirm_delete_custom_tour)
+                .setPositiveButton(R.string.btn_delete) { _, _ ->
+                    CustomToursStore.remove(this, tour.name)
+                    dialog.dismiss()
+                    showCustomToursDialog()
+                }
+                .setNegativeButton(R.string.dialog_cancel, null)
+                .show()
+            true
+        }
+        dialog.show()
+    }
+
+    /** يبني جولة جديدة من المواقع المفضلة التي يختارها المستخدم (نفس أسلوب الاختيار المتعدد
+     *  القياسي في أندرويد)، ثم يسمّيها ويحفظها في CustomToursStore. */
+    private fun showCreateCustomTourDialog() {
+        val favorites = FavoritesStore.list(this)
+        if (favorites.isEmpty()) {
+            Toast.makeText(this, R.string.custom_tour_needs_favorites, Toast.LENGTH_LONG).show()
+            return
+        }
+        val labels = favorites.map { it.name }.toTypedArray()
+        val checked = BooleanArray(favorites.size)
+
+        val container = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(40, 20, 40, 0)
+        }
+        val editName = EditText(this).apply {
+            hint = getString(R.string.hint_custom_tour_name)
+            setTextColor(ContextCompat.getColor(context, R.color.hud_text))
+        }
+        container.addView(editName)
+
+        AlertDialog.Builder(this, R.style.FlightSimDialogTheme)
+            .setTitle(R.string.btn_create_custom_tour)
+            .setView(container)
+            .setMultiChoiceItems(labels, checked) { _, which, isChecked -> checked[which] = isChecked }
+            .setPositiveButton(R.string.btn_save) { _, _ ->
+                val chosenStops = favorites.filterIndexed { i, _ -> checked[i] }
+                    .map { CustomTourStop(it.name, it.lat, it.lon) }
+                val name = editName.text.toString().trim()
+                if (name.isEmpty() || chosenStops.isEmpty()) {
+                    Toast.makeText(this, R.string.custom_tour_incomplete, Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                CustomToursStore.add(this, CustomTour(name, chosenStops))
+                Toast.makeText(this, R.string.custom_tour_saved, Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton(R.string.dialog_cancel, null)
+            .show()
+    }
+
+    private fun startCustomTour(tour: CustomTour) {
+        if (tour.stops.isEmpty()) return
+        val first = tour.stops.first()
+        val place = WorldTourPlace(
+            tour.name, first.lat, first.lon,
+            overviewAltitudeM = 450.0, detailAltitudeM = 120.0,
+            stops = tour.stops.map { WorldTourStop(it.name, it.lat, it.lon) }
+        )
+        startWorldTour(place)
+    }
+
     private fun showFavoritesDialog() {
         val favorites = FavoritesStore.list(this)
 
@@ -1053,6 +1298,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { onClick() }
         }
         actionsRow.addView(actionButton("🌍 جولة عالمية") { currentFavoritesDialog?.dismiss(); showWorldTourDialog() })
+        actionsRow.addView(actionButton("📁 جولاتي") { currentFavoritesDialog?.dismiss(); showCustomToursDialog() })
         actionsRow.addView(actionButton(getString(R.string.btn_recent_places)) { showRecentPlacesDialog() })
         actionsRow.addView(actionButton(getString(R.string.btn_export_favorites)) { exportFavorites() })
         actionsRow.addView(actionButton(getString(R.string.btn_import_favorites)) { importFavoritesLauncher.launch(arrayOf("*/*")) })
@@ -1343,6 +1589,10 @@ class MainActivity : AppCompatActivity() {
             }
             .setNeutralButton(R.string.dialog_travel_autopilot) { _, _ ->
                 autopilotDestinationName = place.displayName
+                // لإنجاز "طيار سريع": نحفظ زمن الانطلاق والمسافة الآن لمقارنتها بزمن الوصول
+                // الفعلي لاحقاً.
+                autopilotStartTimeMs = System.currentTimeMillis()
+                autopilotStartDistanceKm = distanceKm
                 val arrivalLabel = place.displayName.split(",").firstOrNull()?.trim() ?: place.displayName
                 // The previous destination (if any), captured before recordArrival() below
                 // overwrites it — used as the "من" origin in the departure announcement.
@@ -1370,6 +1620,25 @@ class MainActivity : AppCompatActivity() {
                     autopilotDestinationName = null
                     announce(getString(R.string.announce_arrival))
                     finishFlightRecordingAndOfferSave(arrivalLabel)
+                    // إنجاز "طيار سريع": وجهة 20كم+ وصلتها خلال زمن لا يتجاوز ما يلزم لقطعها
+                    // بمعدل 300كم/سا — عتبة واقعية باعتبار السرعة القصوى الحالية للطيران الآلي.
+                    val elapsedSec = (System.currentTimeMillis() - autopilotStartTimeMs) / 1000.0
+                    val thresholdSec = (autopilotStartDistanceKm / 300.0) * 3600.0
+                    if (autopilotStartDistanceKm >= 20.0 && elapsedSec in 0.1..thresholdSec) {
+                        AchievementsStore.recordFlag(this, "fast_arrival")?.let { showAchievementToasts(listOf(it)) }
+                    }
+                    // بطلب سليم: عند وصول الطيران الآلي، تقريب (زوم) تلقائي فوق الموقع المحدد
+                    // بالضبط، ثم تحويم دائري قصير فوقه مباشرة — قبل تسليم التحكم اليدوي الحر
+                    // كما كان سابقاً.
+                    controller.startOrbit(
+                        place.lat, place.lon,
+                        altitudeOverrideM = controller.altitudeM,
+                        radiusOverrideM = 500.0,
+                        altitudeEndM = 120.0,
+                        radiusEndM = 150.0,
+                        zoomDurationSeconds = 4.0
+                    )
+                    tickHandler.postDelayed({ controller.cancelOrbit() }, 12000L)
                 }
                 recordArrival(place)
             }
