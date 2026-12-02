@@ -337,8 +337,19 @@ class FlightController(
      */
     fun syncFrom(position: CameraPosition) {
         position.target?.let {
-            lat = it.latitude
-            lon = it.longitude
+            // بطلب سليم: كان تصفّح الخريطة بتصغير/تكبير بعيد (مثلاً للوصول لموقع يبعد 1000كم
+            // بقصد اختياره كوجهة فقط) "ينقل" موقع الطائرة الحقيقي إلى هناك بصمت في كل إطار —
+            // فإذا اختار "طيار آلي" بعدها كانت المسافة المحسوبة شبه صفر (لأن الطائرة صارت
+            // "هناك" فعلياً حسب هذا المنطق)، بدل أن تُحسب من موقعه الحقيقي كما يريد. القفزات
+            // الصغيرة أثناء التحويم (نظرة قريبة حول نفس المكان بالسحب) تبقى تُحدِّث الموقع
+            // كالمعتاد؛ أي قفزة أبعد من هذه العتبة تُعامَل كتصفح خريطة بحت لا كتحريك فعلي
+            // للطائرة، فلا تُسجَّل — الكاميرا المرئية على الشاشة تبقى حرة التنقل كما هي
+            // دائماً، فقط موقع الطائرة الداخلي هو ما لا يتبعها في هذه الحالة.
+            val movedKm = distanceMeters(lat, lon, it.latitude, it.longitude) / 1000.0
+            if (movedKm <= CAMERA_BROWSE_DETACH_KM) {
+                lat = it.latitude
+                lon = it.longitude
+            }
         }
         bearingDeg = normalizeDeg(position.bearing.toFloat())
         tiltBeforeHover = position.tilt
@@ -380,6 +391,10 @@ class FlightController(
         private const val SPEED_REFERENCE_ALTITUDE_M = 450.0
         // "تأثير رياح فعلي" — انجراف جانبي خفيف أثناء الطيران اليدوي في وضع "غيوم داكنة" فقط.
         private const val WIND_DRIFT_MPS = 4.0
+        // أقصى مسافة (كم) تُعتبر فيها قفزة الكاميرا أثناء التحويم "تحريكاً فعلياً للطائرة" —
+        // انظر syncFrom() أعلاه. 100كم أكبر بكثير من أي نظرة قريبة معقولة حول موقعك، وأصغر
+        // بكثير من أي تصفّح لموقع بعيد يُراد اختياره كوجهة فقط.
+        private const val CAMERA_BROWSE_DETACH_KM = 100.0
 
         private fun normalizeDeg(deg: Float): Float {
             var d = deg % 360f
