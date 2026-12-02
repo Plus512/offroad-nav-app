@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Keeps the arrow glyph visible in both button states: the pressed state of
-     bg_circle_button.xml fills the circle solid cyan, which made a cyan-on-cyan
-     arrow invisible (the reported "crescent with no visible arrow" bug). On press
-     the glyph flips to the dark panel color so it reads against the bright fill. -->
+<!-- بطلب سليم: السهم كان بلون سماوي فاتح جداً فبقي غير واضح للعين على الخلفية الداكنة رغم
+     التباين النظري — استُبدل بأخضر زاهٍ (الحالة العادية) وأسود (عند الضغط، حين تمتلئ
+     الدائرة سماوياً زاهياً) لضمان وضوح واضح في الحالتين. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:state_pressed="true" android:color="@color/hud_panel" />
-    <item android:color="@color/hud_cyan" />
+    <item android:state_pressed="true" android:color="#000000" />
+    <item android:color="#2EFF6B" />
 </selector>

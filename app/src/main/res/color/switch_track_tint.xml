@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- يرافق switch_thumb_tint.xml: مسار المفتاح (الخلفية البيضاوية) أخضر شفاف عند التشغيل
+     ليتماشى مع لون المقبض، وكُحلي داكن محايد عند الإطفاء — بدل اللون الفاتح الباهت الذي
+     كان يجعل حالة الإطفاء تبدو أوضح من حالة التشغيل. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_checked="true" android:color="#662EFF6B" />
+    <item android:color="#66232E3D" />
+</selector>

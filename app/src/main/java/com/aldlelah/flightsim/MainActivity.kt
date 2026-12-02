@@ -132,7 +132,12 @@ class MainActivity : AppCompatActivity() {
     // lazily on first use since TextToSpeech initialization briefly touches disk/IPC.
     private var flightAnnouncer: FlightAnnouncer? = null
     private var voiceAnnouncerEnabled = true
-    private var voiceAnnounceAccumulator = 0.0
+    // بطلب سليم: الإعلانات الدورية أثناء الطيران الآلي ("نحن الآن فوق/بالقرب من كذا") كانت
+    // تُطلق كل 45 ثانية زمنياً بغض النظر عن المسافة المقطوعة فعلاً — فتبدو غير مرتبطة بالتقدم
+    // الحقيقي للرحلة (قد تمر مسافات طويلة جداً بسرعة عالية بين إعلان وآخر، أو العكس عند
+    // السرعة المنخفضة). استُبدل بعدّاد مسافة فعلية مقطوعة بالأمتار، يُصفَّر ويُطلق إعلاناً
+    // كل كيلومتر واحد (1000م) — حسب طلبه الصريح "كل كيلومتر تنطق المذيعة".
+    private var voiceAnnounceDistanceAccumulator = 0.0
     private var lastAnnouncedAreaTitle: String? = null
 
     // Picking a file to import favorites from — registered as a property (required before
@@ -157,6 +162,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var nightGlowOverlay: View
     private lateinit var nightSkyView: NightSkyView
     private lateinit var weatherOverlay: WeatherOverlayView
+    private lateinit var centerAircraftIcon: TextView
+    // بطلب سليم: تشغيل/إطفاء رسم خط تتبع المسار.
+    private var trailEnabled: Boolean = true
     private var cityGlowQueryAccumulator = 0.0
 
     private var soundPool: SoundPool? = null
@@ -196,6 +204,8 @@ class MainActivity : AppCompatActivity() {
         nightGlowOverlay = findViewById(R.id.nightGlowOverlay)
         nightSkyView = findViewById(R.id.nightSkyView)
         weatherOverlay = findViewById(R.id.weatherOverlay)
+        centerAircraftIcon = findViewById(R.id.centerAircraftIcon)
+        trailEnabled = getSharedPreferences("app_prefs", MODE_PRIVATE).getBoolean("trail_enabled", true)
 
         setupControls()
         setupEngineSound()
@@ -224,12 +234,14 @@ class MainActivity : AppCompatActivity() {
         getOrCreateFlightAnnouncer().speak(text)
     }
 
-    /** Periodic "نحن الآن فوق منطقة كذا … يتبقى للوصول كذا دقيقة" during an autopilot flight —
-     *  looks up the nearest named place in the bundled desert-locations database (async; same
-     *  data source already used for the on-map place-name labels) and combines it with the
-     *  remaining time at the current speed. Silently does nothing if the voice is off, if the
-     *  flight already ended by the time the lookup returns, or if nothing is close enough to
-     *  name an area after (falls back to just the remaining time in that case). */
+    /** Periodic "نحن الآن فوق/بالقرب من منطقة كذا … يتبقى للوصول كذا دقيقة" during an autopilot
+     *  flight — triggered every كيلومتر واحد مقطوع فعلياً (انظر voiceAnnounceDistanceAccumulator)
+     *  بدل كل 45 ثانية زمنية سابقاً. يبحث عن أقرب موقع مسمّى في قاعدة بيانات المواقع الصحراوية
+     *  المرفقة (نفس المصدر المستخدم في تسميات الخريطة)، ويفرّق بين "فوق" (أقرب من 3كم تقريباً)
+     *  و"بالقرب من" (أبعد من ذلك لكنه لا يزال أقرب موقع معروف) حسب المسافة الفعلية إليه، ثم
+     *  يضيف الزمن المتبقي للوصول بالسرعة الحالية. لا يفعل شيئاً إن كان الصوت مطفأً، أو انتهت
+     *  الرحلة قبل اكتمال البحث، أو لم يوجد موقع قريب بما يكفي (عندها يكتفي بذكر الزمن المتبقي
+     *  فقط). */
     private fun announceFlightProgress() {
         if (!voiceAnnouncerEnabled) return
         if (!controller.autopilotActive) return
@@ -241,11 +253,14 @@ class MainActivity : AppCompatActivity() {
             val speed = controller.lastEffectiveSpeedMps
             val minutesLeft = if (speed > 1.0) (remainingM / speed / 60.0).toInt() else null
             val areaTitle = place?.title
+            val isOverArea = place != null && haversineKm(lat, lon, place.lat, place.lon) <= 3.0
             val text = when {
                 areaTitle != null && areaTitle != lastAnnouncedAreaTitle && minutesLeft != null ->
-                    getString(R.string.announce_over_area_with_time, areaTitle, minutesLeft)
+                    if (isOverArea) getString(R.string.announce_over_area_with_time, areaTitle, minutesLeft)
+                    else getString(R.string.announce_near_area_with_time, areaTitle, minutesLeft)
                 areaTitle != null && areaTitle != lastAnnouncedAreaTitle ->
-                    getString(R.string.announce_over_area_only, areaTitle)
+                    if (isOverArea) getString(R.string.announce_over_area_only, areaTitle)
+                    else getString(R.string.announce_near_area_only, areaTitle)
                 minutesLeft != null -> getString(R.string.announce_time_only, minutesLeft)
                 else -> null
             }
@@ -415,6 +430,7 @@ class MainActivity : AppCompatActivity() {
         val view = layoutInflater.inflate(R.layout.dialog_effects, null)
         val switchSound = view.findViewById<android.widget.Switch>(R.id.switchSound)
         val switchVoiceAnnouncer = view.findViewById<android.widget.Switch>(R.id.switchVoiceAnnouncer)
+        val switchTrail = view.findViewById<android.widget.Switch>(R.id.switchTrail)
         val radioWeather = view.findViewById<android.widget.RadioGroup>(R.id.radioWeather)
         val radioBaseLayer = view.findViewById<android.widget.RadioGroup>(R.id.radioBaseLayer)
         val radioAircraft = view.findViewById<android.widget.RadioGroup>(R.id.radioAircraft)
@@ -435,6 +451,13 @@ class MainActivity : AppCompatActivity() {
             voiceAnnouncerEnabled = isChecked
             prefs.edit().putBoolean("voice_announcer_enabled", isChecked).apply()
             if (!isChecked) flightAnnouncer?.stopSpeaking()
+        }
+
+        // بطلب سليم: تشغيل/إطفاء رسم خط تتبع المسار.
+        switchTrail.isChecked = trailEnabled
+        switchTrail.setOnCheckedChangeListener { _, isChecked ->
+            trailEnabled = isChecked
+            prefs.edit().putBoolean("trail_enabled", isChecked).apply()
         }
 
         val currentBaseLayer = prefs.getString("base_layer", "satellite") ?: "satellite"
@@ -506,6 +529,13 @@ class MainActivity : AppCompatActivity() {
         controller.turnRateScale = type.turnRateScale
         currentAircraftEngineRateScale = type.engineRateScale
         updateEngineSound()
+        // بطلب سليم: رمز المنتصف يتغيّر حسب نوع الطائرة المختار.
+        centerAircraftIcon.text = when (type) {
+            AircraftType.HELICOPTER -> "🚁"
+            AircraftType.JET -> "🛩"
+            AircraftType.BALLOON -> "🎈"
+            AircraftType.DEFAULT -> "✈"
+        }
     }
 
     // ---- engine/wind ambience, loudness and pitch follow the current ground speed ----
@@ -752,13 +782,15 @@ class MainActivity : AppCompatActivity() {
                     updateLocalPointsOverlay()
                 }
                 if (controller.autopilotActive) {
-                    voiceAnnounceAccumulator += dt
-                    if (voiceAnnounceAccumulator >= 45.0) {
-                        voiceAnnounceAccumulator = 0.0
+                    // مسافة هذا الإطار بالأمتار (نفس حساب إنجازات المسافة أعلاه) — تراكمية
+                    // حتى بلوغ كيلومتر كامل فتُطلق الإعلان الدوري وتُصفَّر من جديد.
+                    voiceAnnounceDistanceAccumulator += controller.lastEffectiveSpeedMps * dt
+                    if (voiceAnnounceDistanceAccumulator >= 1000.0) {
+                        voiceAnnounceDistanceAccumulator = 0.0
                         announceFlightProgress()
                     }
                 } else {
-                    voiceAnnounceAccumulator = 0.0
+                    voiceAnnounceDistanceAccumulator = 0.0
                 }
             }
             tickHandler.postDelayed(this, 50L)
@@ -769,11 +801,28 @@ class MainActivity : AppCompatActivity() {
      *  صفر دائماً أثناء التحويم/المدار الدائري في FlightController، فلا تُرسم نقاط دائرية
      *  هناك)، ويدفعها لطبقة الخريطة كل ~0.3 ثانية فقط توفيراً للأداء بدل كل إطار. */
     private fun updateFlightTrail(dtSeconds: Double) {
+        if (!trailEnabled) {
+            if (flightTrailPoints.isNotEmpty()) {
+                flightTrailPoints.clear()
+                flushFlightTrailToMap()
+            }
+            return
+        }
         if (controller.lastEffectiveSpeedMps > 0.5) {
             // قفزة مفاجئة كبيرة (انتقال فوري/بدء جولة) تعني أن النقطة الجديدة غير متصلة فعلياً
             // بآخر نقطة مسجّلة — نمسح المسار القديم بدل رسم خط مستقيم وهمي بينهما.
+            //
+            // بطلب سليم: كان المسار يظهر متقطعاً (خط متقاطع كسطور متقطعة) عند السرعة القصوى
+            // للطيار الآلي. السبب: عتبة "قفزة = تيليبورت" كانت 1.0 كم فقط، بينما حركة إطار
+            // واحد فعلية عند السرعة القصوى يمكن أن تتجاوزها بسهولة:
+            //   AUTOPILOT_MAX_SPEED_MPS (2500 م/ث) × altitudeSpeedScale (حتى ×8 عند الارتفاع
+            //   الأقصى) × dt الأقصى للإطار (0.2 ثانية) ≈ 4 كم في إطار واحد فقط.
+            // فكانت كل حركة طبيعية عند السرعة القصوى تُعامَل خطأً على أنها تيليبورت فيُمسح
+            // المسار ويُعاد من نقطة واحدة، مراراً وتكراراً — فيظهر الخط متقطعاً. رُفعت العتبة
+            // إلى 8 كم: أعلى بوضوح من أي حركة طبيعية ممكنة (~4 كم كحد أقصى نظري)، وأقل بكثير
+            // من مسافة انتقال فوري/بدء جولة حقيقية (عادة عشرات أو مئات الكيلومترات).
             val last = flightTrailPoints.lastOrNull()
-            if (last != null && haversineKm(last[1], last[0], controller.lat, controller.lon) > 1.0) {
+            if (last != null && haversineKm(last[1], last[0], controller.lat, controller.lon) > 8.0) {
                 flightTrailPoints.clear()
             }
             flightTrailPoints.addLast(doubleArrayOf(controller.lon, controller.lat))
@@ -890,7 +939,7 @@ class MainActivity : AppCompatActivity() {
             // request, the save-as-video prompt is only for a real arrival, so a manual cancel
             // just quietly throws away whatever was captured so far instead of asking anything.
             discardFlightRecording()
-            voiceAnnounceAccumulator = 0.0
+            voiceAnnounceDistanceAccumulator = 0.0
             flightAnnouncer?.stopSpeaking()
         }
 
@@ -1607,12 +1656,15 @@ class MainActivity : AppCompatActivity() {
                 seekSpeedBar.progress = 50
                 startFlightRecording()
                 lastAnnouncedAreaTitle = null
-                voiceAnnounceAccumulator = 0.0
+                voiceAnnounceDistanceAccumulator = 0.0
+                // المسافة الفعلية الحقيقية حتى الوجهة (مقرّبة لأقرب كيلومتر) — بطلب سليم أن
+                // يُذكر فيها "المسافة الفعلية" وليس رقماً تقريبياً عاماً.
+                val departureDistanceKm = Math.round(distanceKm).toInt()
                 announce(
                     if (originLabel != null)
-                        getString(R.string.announce_departure_with_origin, originLabel, arrivalLabel)
+                        getString(R.string.announce_departure_with_origin, originLabel, arrivalLabel, departureDistanceKm)
                     else
-                        getString(R.string.announce_departure_no_origin, arrivalLabel)
+                        getString(R.string.announce_departure_no_origin, arrivalLabel, departureDistanceKm)
                 )
                 controller.startAutopilot(place.lat, place.lon) {
                     // Arrived: controller already switched to hover; stop capturing frames and
