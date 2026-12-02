@@ -7,7 +7,4 @@
     <color name="hud_button_fill">#16283C</color>
     <color name="splash_bg">#0A1218</color>
     <color name="hud_panel_translucent">#A60A1218</color>
-    <!-- لون أسهم أزرار الانحراف/الارتفاع (◄ ► ▲ ▼) — لم يكن معرّفاً سابقاً فكانت الأسهم
-         غير ظاهرة على خلفية الأزرار الدائرية الداكنة. -->
-    <color name="button_arrow_text">#E6F6FF</color>
 </resources>
