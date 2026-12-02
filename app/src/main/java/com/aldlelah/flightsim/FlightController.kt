@@ -58,6 +58,12 @@ class FlightController(
     private var autopilotCruiseAltitudeOverrideM: Double? = null
 
     fun startAutopilot(targetLat: Double, targetLon: Double, cruiseAltitudeOverrideM: Double? = null, onArrived: () -> Unit) {
+        // بطلب سليم: كان بدء طيار آلي جديد أثناء استمرار تحويم سابق (مثلاً خلال ثواني التحويم
+        // التلقائي بعد وصول رحلة سابقة مباشرة) يُتجاهَل فعلياً، لأن update() يُعطي الأولوية
+        // لحالة التحويم (orbitActive) قبل فحص الطيار الآلي — فتبقى الطائرة عالقة في التحويم
+        // القديم حتى ينتهي توقيته الخاص، ثم تنطلق الرحلة الجديدة دفعة واحدة بصورة مفاجئة.
+        // إلغاء أي تحويم نشِط هنا مباشرة يضمن أن الرحلة الجديدة تبدأ فوراً كما يُتوقع.
+        orbitActive = false
         autopilotTargetLat = targetLat
         autopilotTargetLon = targetLon
         autopilotCruiseAltitudeOverrideM = cruiseAltitudeOverrideM
@@ -172,6 +178,19 @@ class FlightController(
         // see manualZoomOverride below for why this is cleared here specifically.
         manualZoomOverride = null
         if (orbitActive) {
+            // بطلب سليم: أزرار الارتفاع/الانخفاض كانت تتوقف تماماً أثناء التحويم (⊙ التحويم)،
+            // لأن updateOrbit() كانت تفرض الارتفاع من orbitAltitudeOverrideM في كل إطار (دون
+            // أي علاقة بـ altInput) ثم يعود update() فوراً دون الوصول لكتلة altInput أصلاً.
+            // الحل: عند الضغط على زر الارتفاع/الانخفاض أثناء تحويم حرّ (بدون تقريب سينمائي
+            // نشِط حالياً عبر orbitAltitudeEndM)، نُعدِّل orbitAltitudeOverrideM نفسه تدريجياً
+            // بنفس معدل الصعود/الهبوط المستخدم في الطيران اليدوي العادي، فتُطبَّق القيمة
+            // الجديدة فوراً في updateOrbit() أدناه.
+            if (altInput != 0 && orbitAltitudeEndM == null) {
+                val currentOrbitAlt = orbitAltitudeOverrideM ?: ORBIT_ALTITUDE_M
+                orbitAltitudeOverrideM = (currentOrbitAlt +
+                    CLIMB_RATE_M_PER_SEC * altitudeSpeedScale() * altInput * dtSeconds)
+                    .coerceIn(MIN_ALTITUDE_M, MAX_ALTITUDE_M)
+            }
             updateOrbit(dtSeconds)
             return
         }

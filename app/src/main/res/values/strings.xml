@@ -80,6 +80,9 @@
     <string name="achievements_title">الإنجازات</string>
     <string name="achievement_unlocked_prefix">🏆 إنجاز جديد:</string>
     <string name="btn_share_location">مشاركة</string>
+    <string name="btn_external_view">منظور خارجي</string>
+    <string name="external_view_on">تفعيل المنظور الخارجي</string>
+    <string name="external_view_off">إلغاء المنظور الخارجي</string>
     <string name="share_chooser_title">مشاركة الموقع الحالي</string>
     <string name="share_failed">تعذّرت المشاركة</string>
     <string name="watermark_credit">بواسطة تطبيق محاكي الطيران الدليلة</string>

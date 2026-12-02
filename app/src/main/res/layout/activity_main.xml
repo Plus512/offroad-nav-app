@@ -39,17 +39,19 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <!-- بطلب سليم: شكل طائرة صغيرة بدل علامة + — بنفس حجم الصندوق تقريباً (36dp) حتى لا
-         تحجب الرؤية، ثابتة دائماً في المنتصف تماماً تماشياً مع أن الخريطة نفسها هي التي
-         تدور تحتها حسب اتجاه الطيران (bearing)، لا العكس. -->
+    <!-- بطلب سليم: شكل طائرة صغيرة بدل علامة + — ثابتة دائماً في المنتصف تماماً تماشياً مع أن
+         الخريطة نفسها هي التي تدور تحتها حسب اتجاه الطيران (bearing)، لا العكس. الحجم مُضاعف
+         هنا (72dp / 40sp بدل 36dp / 20sp السابقة) بطلبه الصريح "كبّر الحجم مرتين". دوران كل
+         أيقونة (centerAircraftIcon.rotation) يُضبط برمجياً في applyAircraftType() لتصحيح
+         اتجاه رسم الإيموجي الأصلي بحيث تشير دائماً للأمام (أعلى الشاشة) بدل يمين/يسار. -->
     <TextView
         android:id="@+id/centerAircraftIcon"
-        android:layout_width="36dp"
-        android:layout_height="36dp"
+        android:layout_width="72dp"
+        android:layout_height="72dp"
         android:layout_gravity="center"
         android:gravity="center"
-        android:text="✈"
-        android:textSize="20sp"
+        android:text="✈️"
+        android:textSize="40sp"
         android:alpha="0.9" />
 
     <!-- slim top bar: no title, just search + ALT/SPD, kept small so it doesn't block the view -->
@@ -196,6 +198,21 @@
             android:src="@android:drawable/ic_menu_share"
             app:tint="@color/hud_cyan"
             android:contentDescription="@string/btn_share_location" />
+
+        <!-- بطلب سليم: زر صغير لتشغيل/إطفاء "المنظور الخارجي" — عند التشغيل تُنقَل أيقونة
+             الطائرة إلى أسفل الشاشة بدل المنتصف تماماً، فيظهر معظم المسافة الأرضية الممتدة
+             أمامها للأعلى، مما يعطي إحساساً بأن "الطائرة أمامك والأرض تحتها" أقرب لمحاكيات
+             الطيران الاحترافية، بدل العرض الحالي من فوق مباشرة. applyExternalViewMode() في
+             MainActivity تبدّل تلقين الأيقونة ولون هذا الزر حسب الحالة. -->
+        <ImageButton
+            android:id="@+id/btnExternalView"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_circle_button"
+            android:src="@android:drawable/ic_menu_camera"
+            app:tint="@color/hud_cyan"
+            android:contentDescription="@string/btn_external_view" />
 
         <ImageButton
             android:id="@+id/btnExit"

@@ -10,12 +10,15 @@ import android.media.SoundPool
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ListView
 import android.widget.ProgressBar
@@ -163,8 +166,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var nightSkyView: NightSkyView
     private lateinit var weatherOverlay: WeatherOverlayView
     private lateinit var centerAircraftIcon: TextView
+    private lateinit var btnExternalView: ImageButton
     // بطلب سليم: تشغيل/إطفاء رسم خط تتبع المسار.
     private var trailEnabled: Boolean = true
+    // بطلب سليم (مستوحى من فيديو محاكي طيران آخر): منظور خارجي اختياري تظهر فيه الطائرة قرب
+    // أسفل الشاشة بدل المنتصف، فتمتد المسافة الأرضية أمامها للأعلى — بدل العرض الحالي من فوق
+    // تماماً. تبديل بسيط من زر صغير، لا يغيّر شيئاً في منطق الكاميرا أو هدفها الجغرافي الفعلي
+    // (target) إطلاقاً — فقط موضع الأيقونة بصرياً على الشاشة.
+    private var externalViewEnabled: Boolean = false
     private var cityGlowQueryAccumulator = 0.0
 
     private var soundPool: SoundPool? = null
@@ -206,6 +215,8 @@ class MainActivity : AppCompatActivity() {
         weatherOverlay = findViewById(R.id.weatherOverlay)
         centerAircraftIcon = findViewById(R.id.centerAircraftIcon)
         trailEnabled = getSharedPreferences("app_prefs", MODE_PRIVATE).getBoolean("trail_enabled", true)
+        externalViewEnabled = getSharedPreferences("app_prefs", MODE_PRIVATE)
+            .getBoolean("external_view_enabled", false)
 
         setupControls()
         setupEngineSound()
@@ -213,6 +224,7 @@ class MainActivity : AppCompatActivity() {
         updateNightOverlay()
         updateWeatherOverlay()
         applyAircraftType()
+        applyExternalViewMode()
         voiceAnnouncerEnabled = getSharedPreferences("app_prefs", MODE_PRIVATE)
             .getBoolean("voice_announcer_enabled", true)
         ensureLocationPermission()
@@ -529,13 +541,61 @@ class MainActivity : AppCompatActivity() {
         controller.turnRateScale = type.turnRateScale
         currentAircraftEngineRateScale = type.engineRateScale
         updateEngineSound()
-        // بطلب سليم: رمز المنتصف يتغيّر حسب نوع الطائرة المختار.
+        // بطلب سليم: رمز المنتصف يتغيّر حسب نوع الطائرة المختار. أضفنا للرمز الافتراضي محدد
+        // العرض اللوني (U+FE0F) حتى يُرسم كرمز إيموجي ملوّن كامل مثل بقية الأنواع تماماً، بدل
+        // الرمز الأحادي اللون الرفيع الذي كان يظهر به سابقاً دون هذا المحدد.
         centerAircraftIcon.text = when (type) {
             AircraftType.HELICOPTER -> "🚁"
             AircraftType.JET -> "🛩"
             AircraftType.BALLOON -> "🎈"
-            AircraftType.DEFAULT -> "✈"
+            AircraftType.DEFAULT -> "✈️"
         }
+        // بطلب سليم: كانت كل الأيقونات تظهر متّجهة يميناً أو يساراً بدل الأمام، لأن رسم
+        // الإيموجي الأصلي لكل رمز له اتجاه ثابت مختلف عن "للأعلى" (مقدمة الطائرة/المروحية).
+        // بما أن الخريطة نفسها هي التي تدور تحت الأيقونة الثابتة حسب اتجاه الطيران (وليس
+        // العكس)، يكفي تصحيح اتجاه الرسم مرة واحدة هنا بدوران ثابت لكل نوع بحيث تشير مقدمة
+        // الرمز دائماً للأعلى (الأمام) على الشاشة:
+        // • ✈️ و🛩 (طائرة/نفاثة): مقدمتهما مرسومة باتجاه أسفل-يسار تقريباً (نحو 225° بدءاً من
+        //   الأعلى باتجاه عقارب الساعة) فتحتاج دوراناً +135° لتعود للأعلى.
+        // • 🚁 (مروحية): مقدمتها (قمرة القيادة) إلى اليسار تماماً (270°) فتحتاج دوراناً +90°.
+        // • 🎈 (منطاد): كروي الشكل بلا "مقدمة" فعلية (مجرد كرة وسلة معلّقة تحتها بالجاذبية) —
+        //   يبقى بلا أي دوران حتى تبقى السلة معلّقة للأسفل دائماً على الشاشة مهما كان الاتجاه.
+        // هذه القيم تقديرية حسب رسم الإيموجي المعتاد — إن بقيت منحرفة قليلاً على جهازك أخبرني
+        // بعدد الدرجات والاتجاه (يمين/يسار) لأضبطها بدقة.
+        centerAircraftIcon.rotation = when (type) {
+            AircraftType.HELICOPTER -> 90f
+            AircraftType.JET -> 135f
+            AircraftType.BALLOON -> 0f
+            AircraftType.DEFAULT -> 135f
+        }
+    }
+
+    private fun dpToPx(dp: Float): Int = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP, dp, resources.displayMetrics
+    ).toInt()
+
+    /** بطلب سليم: منظور خارجي اختياري (زر 📷 في العمود الجانبي) — عند التفعيل تُنقل أيقونة
+     *  الطائرة بصرياً إلى قرب أسفل الشاشة بدل المنتصف، فيظهر أغلب الامتداد الأرضي أمامها
+     *  للأعلى بدل توزّعه حولها بالتساوي، مما يعطي إحساساً أقرب لـ"الطائرة أمامك والأرض
+     *  تحتها" كما في محاكيات الطيران الأخرى. هذا تغيير بصري بحت لموضع الأيقونة على الشاشة
+     *  فقط — هدف الكاميرا الجغرافي الفعلي (target = lat/lon الطائرة) لا يتغيّر إطلاقاً، فكل
+     *  منطق التحويم/الوصول الدقيق المرتبط بذلك الهدف يبقى سليماً تماماً كما هو. */
+    private fun applyExternalViewMode() {
+        val params = centerAircraftIcon.layoutParams as FrameLayout.LayoutParams
+        if (externalViewEnabled) {
+            params.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            params.bottomMargin = dpToPx(300f)
+        } else {
+            params.gravity = Gravity.CENTER
+            params.bottomMargin = 0
+        }
+        centerAircraftIcon.layoutParams = params
+        btnExternalView.setColorFilter(
+            ContextCompat.getColor(
+                this,
+                if (externalViewEnabled) R.color.hud_amber else R.color.hud_cyan
+            )
+        )
     }
 
     // ---- engine/wind ambience, loudness and pitch follow the current ground speed ----
@@ -897,6 +957,7 @@ class MainActivity : AppCompatActivity() {
         val btnEffects = findViewById<ImageButton>(R.id.btnEffects)
         val btnAchievements = findViewById<ImageButton>(R.id.btnAchievements)
         val btnShareLocation = findViewById<ImageButton>(R.id.btnShareLocation)
+        btnExternalView = findViewById(R.id.btnExternalView)
         val btnExit = findViewById<ImageButton>(R.id.btnExit)
         val btnCancelAutopilot = findViewById<Button>(R.id.btnCancelAutopilot)
         val btnHoverHere = findViewById<Button>(R.id.btnHoverHere)
@@ -927,6 +988,18 @@ class MainActivity : AppCompatActivity() {
         btnAchievements.setOnClickListener { showAchievementsDialog() }
 
         btnShareLocation.setOnClickListener { shareCurrentView() }
+
+        btnExternalView.setOnClickListener {
+            externalViewEnabled = !externalViewEnabled
+            getSharedPreferences("app_prefs", MODE_PRIVATE).edit()
+                .putBoolean("external_view_enabled", externalViewEnabled).apply()
+            applyExternalViewMode()
+            Toast.makeText(
+                this,
+                if (externalViewEnabled) R.string.external_view_on else R.string.external_view_off,
+                Toast.LENGTH_SHORT
+            ).show()
+        }
 
         btnExit.setOnClickListener { finishAffinity() }
 
@@ -1164,6 +1237,12 @@ class MainActivity : AppCompatActivity() {
         worldTourRunning = true
         controller.cancelAutopilot()
         controller.cancelOrbit()
+        // بطلب سليم: كانت رحلات الطيار الآلي (بما فيها محطات الجولة العالمية/المخصصة) تبدأ
+        // أحياناً بسرعة "جنونية" إن كان شريط السرعة قد تُرك سابقاً عند الحد الأقصى من طيران
+        // يدوي أو رحلة طيار آلي سابقة — لأن هذا المسار (خلافاً لمسار البحث واختيار "طيار آلي")
+        // لم يكن يعيد الشريط لقيمة معتدلة أصلاً. إعادته هنا مرة واحدة عند بدء الجولة كاملة
+        // تجعل كل محطاتها بوتيرة معتدلة ومتّسقة.
+        seekSpeedBar.progress = 50
         controller.instantTravelTo(place.lat, place.lon)
         announce("جولة افتراضية في " + place.name)
         // دوران دائري واحد مستمر حول بؤرة الموقع: يبدأ واسعاً ومرتفعاً (يُظهر الموقع كاملاً من
@@ -1680,8 +1759,8 @@ class MainActivity : AppCompatActivity() {
                         AchievementsStore.recordFlag(this, "fast_arrival")?.let { showAchievementToasts(listOf(it)) }
                     }
                     // بطلب سليم: عند وصول الطيران الآلي، تقريب (زوم) تلقائي فوق الموقع المحدد
-                    // بالضبط، ثم تحويم دائري قصير فوقه مباشرة — قبل تسليم التحكم اليدوي الحر
-                    // كما كان سابقاً.
+                    // بالضبط، ثم تحويم دائري قصير فوقه مباشرة لمدة 10 ثوانٍ إجمالاً — قبل
+                    // تسليم التحكم اليدوي الحر كما كان سابقاً.
                     controller.startOrbit(
                         place.lat, place.lon,
                         altitudeOverrideM = controller.altitudeM,
@@ -1690,7 +1769,17 @@ class MainActivity : AppCompatActivity() {
                         radiusEndM = 150.0,
                         zoomDurationSeconds = 4.0
                     )
-                    tickHandler.postDelayed({ controller.cancelOrbit() }, 12000L)
+                    tickHandler.postDelayed({
+                        controller.cancelOrbit()
+                        // بطلب سليم: كانت الطائرة بعد انتهاء التحويم التلقائي تواصل الطيران من
+                        // تلقاء نفسها بدل البقاء ثابتة — السبب أن شريط السرعة كان قد أُعيد
+                        // ضبطه إلى 50% عند بدء هذه الرحلة بالذات (إصلاح سابق لمشكلة أخرى)،
+                        // وتلك القيمة تبقى كما هي طوال التحويم، فما إن ينتهي التحويم وتعود
+                        // السيطرة لوضع الطيران اليدوي العادي حتى تتحرك الطائرة تلقائياً بتلك
+                        // النسبة المتبقية. تصفير الشريط هنا يضمن توقفاً فعلياً (تحويماً ثابتاً)
+                        // إلى أن يحرّك المستخدم الشريط بنفسه.
+                        seekSpeedBar.progress = 0
+                    }, 10000L)
                 }
                 recordArrival(place)
             }
