@@ -214,6 +214,10 @@ class MainActivity : AppCompatActivity() {
         nightSkyView = findViewById(R.id.nightSkyView)
         weatherOverlay = findViewById(R.id.weatherOverlay)
         centerAircraftIcon = findViewById(R.id.centerAircraftIcon)
+        // بطلب سليم: إخفاء رمز الطائرة نهائياً عن الشاشة. أُبقي على applyAircraftType() كما هو
+        // (يُحدّث النص/الدوران/الموضع لهذا العنصر وأيضاً خصائص صوت المحرك) لأن تأثيره المرئي
+        // صار بلا جدوى بعد إخفائه هنا دائماً — GONE لا تتأثر بأي من تلك الاستدعاءات لاحقاً.
+        centerAircraftIcon.visibility = View.GONE
         trailEnabled = getSharedPreferences("app_prefs", MODE_PRIVATE).getBoolean("trail_enabled", true)
         externalViewEnabled = getSharedPreferences("app_prefs", MODE_PRIVATE)
             .getBoolean("external_view_enabled", false)

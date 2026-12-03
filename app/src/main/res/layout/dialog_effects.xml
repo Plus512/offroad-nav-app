@@ -115,7 +115,11 @@
             android:textColor="@color/hud_text" />
     </RadioGroup>
 
+    <!-- بطلب سليم: أُخفي قسم "نوع الطائرة" كاملاً من الإعدادات (والرمز نفسه أُخفي نهائياً عن
+         الشاشة في MainActivity.kt) — العناصر أُبقيت هنا بصيغة مخفية (gone) فقط حتى لا تتعطل
+         أكواد findViewById/radioAircraft.check(...) الموجودة في MainActivity.kt. -->
     <TextView
+        android:visibility="gone"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="20dp"
@@ -127,6 +131,7 @@
 
     <RadioGroup
         android:id="@+id/radioAircraft"
+        android:visibility="gone"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
