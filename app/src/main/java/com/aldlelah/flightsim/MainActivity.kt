@@ -1010,6 +1010,11 @@ class MainActivity : AppCompatActivity() {
         btnCancelAutopilot.setOnClickListener {
             controller.cancelAutopilot()
             controller.cancelOrbit()
+            // بطلب سليم: كان إلغاء رحلة ضمن «جولة عالمية»/«جولاتي» لا يُصفّر worldTourRunning،
+            // فتبقى المهمة المؤجلة التي جدولتها startWorldTour تعمل في الخلفية وتُحيي الجولة
+            // القديمة من جديد، كما تمنع بدء أي موقع آخر يُختار فور الإلغاء (لأن startWorldTour
+            // ترفض البدء طالما العلم لا يزال true). تصفيره هنا يُنهي الجولة فعلياً عند الإلغاء.
+            worldTourRunning = false
             autopilotDestinationName = null
             autopilotBar.visibility = View.GONE
             // The user cancelled manually rather than actually arriving — per the "عند الوصول"
@@ -1018,6 +1023,9 @@ class MainActivity : AppCompatActivity() {
             discardFlightRecording()
             voiceAnnounceDistanceAccumulator = 0.0
             flightAnnouncer?.stopSpeaking()
+            // بطلب سليم: الإلغاء يجب أن يعيدنا فعلياً لموقعنا الحقيقي بدل ترك الطائرة معلّقة
+            // في مكان الإلغاء — نفس ما يفعله زر "موقعي".
+            ensureLocationPermission()
         }
 
         // بطلب سليم: زر "التحويم" يبدأ الدوران فوراً حول النقطة التي تؤشر عليها علامة +
@@ -1265,6 +1273,9 @@ class MainActivity : AppCompatActivity() {
             zoomDurationSeconds = controller.orbitFullRotationSeconds()
         )
         tickHandler.postDelayed({
+            // حماية إضافية: إن كان المستخدم قد ألغى الجولة أثناء المدار التمهيدي، لا تُنفّذ
+            // هذه المهمة المؤجلة القديمة إطلاقاً (راجع btnCancelAutopilot أعلاه).
+            if (!worldTourRunning) return@postDelayed
             controller.cancelOrbit()
             runWorldTourStop(place, 0)
         }, (controller.orbitFullRotationSeconds() * 1000).toLong())
