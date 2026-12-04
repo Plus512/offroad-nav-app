@@ -51,6 +51,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var mapView: MapView
     private var maplibreMap: MapLibreMap? = null
 
+    // بوابة الاشتراك (منسوخة 1:1 من MainActivity.kt في الدليلة +): حاوية الجذر التي
+    // يُضاف/يُزال فوقها PaywallView بحسب Billing.gate().
+    private lateinit var content: FrameLayout
+    private var paywall: PaywallView? = null
+
     private lateinit var controller: FlightController
     private val tickHandler = Handler(Looper.getMainLooper())
     private var lastTickNanos = 0L
@@ -193,6 +198,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         MapLibre.getInstance(this)
         setContentView(R.layout.activity_main)
+        content = findViewById(R.id.rootContent)
 
         // Start somewhere sensible (central Saudi/Jordan desert belt) until the real GPS
         // fix (or a search) moves us — this keeps the app usable even without location.
@@ -232,6 +238,37 @@ class MainActivity : AppCompatActivity() {
         voiceAnnouncerEnabled = getSharedPreferences("app_prefs", MODE_PRIVATE)
             .getBoolean("voice_announcer_enabled", true)
         ensureLocationPermission()
+
+        // بوابة الاشتراك (منسوخة 1:1 من MainActivity.kt في الدليلة +)
+        Billing.start(this)
+        Promo.onChange = { runOnUiThread { checkGate() } }
+        promoLoop()
+        checkGate()
+        Trial.sync(this) { checkGate() }
+    }
+
+    private val promoH = Handler(Looper.getMainLooper())
+    /** كل 30 ثانية يتحقق من قبول طلب الكود الترويجي (فقط إن وُجد طلب). منسوخ 1:1 من الدليلة +. */
+    private fun promoLoop() {
+        promoH.postDelayed({
+            if (Promo.status(this) == "pending" || Promo.status(this) == "approved") Promo.refresh(this)
+            promoLoop()
+        }, 30_000L)
+    }
+
+    /** البوابة: ترحيب/اشتراك/غير مرخّص فوق التطبيق حتى يُسمح للمستخدم بالدخول. منسوخ 1:1 من الدليلة +. */
+    fun checkGate() {
+        val g = Billing.gate(this)
+        if (g == Billing.Gate.OPEN) {
+            paywall?.let { content.removeView(it) }
+            paywall = null
+            return
+        }
+        if (paywall == null) {
+            val pw = PaywallView(this, g != Billing.Gate.NOT_LICENSED) { runOnUiThread { checkGate() } }
+            paywall = pw
+            content.addView(pw, FrameLayout.LayoutParams(MATCH, MATCH))
+        }
     }
 
     /** Lazily creates the TTS "مضيفة" voice on first real use (autopilot departure), rather
@@ -2154,7 +2191,29 @@ class MainActivity : AppCompatActivity() {
 
     // ---- MapView lifecycle forwarding ----
     override fun onStart() { super.onStart(); mapView.onStart() }
-    override fun onResume() { super.onResume(); mapView.onResume(); soundPool?.autoResume(); updateNightOverlay() }
+    override fun onResume() {
+        super.onResume()
+        mapView.onResume()
+        soundPool?.autoResume()
+        updateNightOverlay()
+        // بوابة الاشتراك (منسوخة 1:1 من MainActivity.kt في الدليلة +)
+        if (paywall == null) Billing.refresh()
+        Promo.refresh(this)
+        Trial.sync(this) { checkGate() }
+        Promo.heartbeat(this)
+        Integrity.check(this) { runOnUiThread { checkGate() } }
+        checkGate()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        val pw = paywall
+        if (pw != null) {
+            if (!pw.back()) moveTaskToBack(true)
+            return
+        }
+        super.onBackPressed()
+    }
     override fun onPause() { super.onPause(); mapView.onPause(); soundPool?.autoPause() }
     override fun onStop() { super.onStop(); mapView.onStop() }
     override fun onLowMemory() { super.onLowMemory(); mapView.onLowMemory() }

@@ -63,4 +63,9 @@ dependencies {
 
     // Nominatim (OSM) search requests.
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
+    // بوابة الاشتراك (منسوخة 1:1 من app/build.gradle.kts في الدليلة +): مكتبة فوترة
+    // Google Play الرسمية + واجهة Play Integrity لفحص صحة التثبيت.
+    implementation("com.android.billingclient:billing:7.1.1")
+    implementation("com.google.android.play:integrity:1.4.0")
 }
